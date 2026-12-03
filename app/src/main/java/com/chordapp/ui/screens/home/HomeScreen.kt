@@ -330,21 +330,6 @@ private fun CompactHome(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .background(MutedGold, RoundedCornerShape(6.dp))
-                            .border(1.dp, AccentGold.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "2.1 BETA",
-                            color = AccentGold,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.5.sp
-                        )
-                    }
                 }
 
                 // Tuner chip button
@@ -538,21 +523,6 @@ private fun HomeHeader(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .background(MutedGold, RoundedCornerShape(6.dp))
-                        .border(1.dp, AccentGold.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "2.1 BETA",
-                        color = AccentGold,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp
-                    )
-                }
             }
 
             // Tuner button

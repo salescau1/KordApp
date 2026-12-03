@@ -3,7 +3,6 @@ package com.chordapp.ui.screens.about
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -97,20 +96,6 @@ fun AboutScreen(
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .background(MutedGold, RoundedCornerShape(6.dp))
-                                .border(1.dp, AccentGold.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "2.1 BETA",
-                                color = AccentGold,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
                     }
                     Text(
                         text = strings.versionWithCode(viewModel.metadata.versionName, viewModel.metadata.versionCode),
