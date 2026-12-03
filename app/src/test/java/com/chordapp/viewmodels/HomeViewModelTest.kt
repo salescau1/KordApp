@@ -485,4 +485,73 @@ class HomeViewModelTest {
         assertEquals("Gone Song", recent.title)
         assertEquals("Ghost Artist", recent.artist)
     }
+
+    @Test
+    fun `spotify collaborator order with nbsp matches catalog feat and user scraped songs`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val userCatDb = Room.inMemoryDatabaseBuilder(
+            context,
+            com.chordapp.usercatalog.UserCatalogDatabase::class.java
+        ).allowMainThreadQueries().build()
+        try {
+            val userCatalogRepo = com.chordapp.usercatalog.UserCatalogRepository(userCatDb)
+            val combinedRepo = CatalogRepository(catalogDb.catalogDao(), userCatalogRepo)
+            runBlocking {
+                combinedRepo.insertSong(
+                    CatalogSongEntity(
+                        id = null,
+                        source = "CI",
+                        sourceUrl = "https://www.chordindonesia.com/the-jeblogs-feat-lealona-sekian-terima-kasih",
+                        title = "Sekian, Terima Kasih (feat. Lealona)",
+                        artist = "The Jeblogs",
+                        titleSlug = "sekian-terima-kasih",
+                        artistSlug = "the-jeblogs",
+                        versionName = null,
+                        rating = null,
+                        votes = null,
+                        keyBase = null,
+                        difficulty = null,
+                        category = null,
+                        region = "ID",
+                        chords = "C",
+                        chordCount = 1,
+                        lineCount = 1,
+                        content = "[C]Sekian",
+                        contentHash = "ci-jeblogs",
+                        scrapedAt = "2026-11-29"
+                    )
+                )
+            }
+
+            val prefs = context.getSharedPreferences("home_vm_collab_test_${System.nanoTime()}", Context.MODE_PRIVATE)
+            val platformStore = object : com.chordapp.charts.ChartPlatformStore {
+                override fun read(): ChartPlatform = ChartPlatform.SPOTIFY
+                override fun write(platform: ChartPlatform) {}
+            }
+            val vm = HomeViewModel(
+                userRepository,
+                combinedRepo,
+                FakeChartRepository(
+                    ChartResult.Fresh(
+                        ChartSnapshot(
+                            entries = listOf(
+                                ChartEntry(42, "Sekian, Terima Kasih", "Lealona,\u00A0The Jeblogs")
+                            ),
+                            fetchedAtEpochMs = 1_700_000_000_000L
+                        )
+                    )
+                ),
+                platformStore,
+                catalogSizeBytes = { prefs.all.size.toLong() }
+            )
+
+            pumpUntil("chart should resolve collaborator order") { vm.chart.value is ChartState.Loaded }
+            val row = (vm.chart.value as ChartState.Loaded).rows.single()
+            assertTrue("Expected Sekian, Terima Kasih to match scraped The Jeblogs entry", row.available)
+            assertEquals("the-jeblogs", row.artistSlug)
+            assertEquals("sekian-terima-kasih", row.titleSlug)
+        } finally {
+            userCatDb.close()
+        }
+    }
 }

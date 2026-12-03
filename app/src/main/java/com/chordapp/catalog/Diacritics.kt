@@ -61,6 +61,15 @@ fun generateSearchVariants(query: String): List<String> {
         variants.add(folded)
     }
 
+    val slug = catalogSlug(folded.ifEmpty { trimmed })
+    if (slug.isNotEmpty()) {
+        variants.add(slug)
+        val slugSpaced = slug.replace('-', ' ')
+        if (slugSpaced != slug) {
+            variants.add(slugSpaced)
+        }
+    }
+
     val hasSpace = trimmed.contains(' ') || trimmed.contains('\t')
     val hasHyphen = trimmed.contains('-') || trimmed.contains('_')
 

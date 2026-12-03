@@ -8,19 +8,13 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class AppThemeMode(val code: String, val displayName: String) {
     DARK("dark", "Dark"),
-    LEATHER("leather", "Leather"),
     PAPER("paper", "Kertas Perkamen"),
     BLACKBOARD("blackboard", "Papan Tulis Hitam"),
-    GREENBOARD("greenboard", "Papan Tulis Hijau"),
-    CRIMSON_SHADOW("crimson_shadow", "Crimson Shadow");
+    GREENBOARD("greenboard", "Papan Tulis Hijau");
 
     companion object {
         fun fromCode(code: String): AppThemeMode {
-            return when (code.lowercase()) {
-                "wood" -> LEATHER
-                "daun_kering" -> DARK
-                else -> entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: DARK
-            }
+            return entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: DARK
         }
     }
 }

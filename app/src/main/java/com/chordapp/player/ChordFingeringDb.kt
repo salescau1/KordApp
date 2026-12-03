@@ -13,10 +13,14 @@ object ChordSymbol {
      * we diagram the main chord, not the bass note.
      */
     fun parse(symbol: String): ParsedChordSymbol? {
-        val s = symbol.trim()
+        val s = symbol.trim().trim('"', '\'')
         if (s.isEmpty()) return null
-        val slash = s.indexOf('/')
-        val main = if (slash > 0) s.substring(0, slash) else s
+        val slash = s.lastIndexOf('/')
+        val main = if (slash > 0 && slash < s.length - 1 && s[slash + 1] in 'A'..'G') {
+            s.substring(0, slash)
+        } else {
+            s
+        }
         if (main.isEmpty()) return null
         val rootLen = if (main.length > 1 && (main[1] == '#' || main[1] == 'b')) 2 else 1
         return ParsedChordSymbol(main.substring(0, rootLen), main.substring(rootLen))
@@ -71,9 +75,9 @@ class ChordFingeringDb private constructor(
      * "m/F#"), so we rebuild that key and try both spellings of the bass note.
      */
     private fun slashPositions(symbol: String): List<FretPosition>? {
-        val s = symbol.trim()
-        val slash = s.indexOf('/')
-        if (slash <= 0 || slash >= s.length - 1) return null
+        val s = symbol.trim().trim('"', '\'')
+        val slash = s.lastIndexOf('/')
+        if (slash <= 0 || slash >= s.length - 1 || s[slash + 1] !in 'A'..'G') return null
         val bass = s.substring(slash + 1).trim()
         val parsedMain = ChordSymbol.parse(s.substring(0, slash)) ?: return null
         for (root in rootCandidates(parsedMain.root)) {
@@ -111,41 +115,114 @@ class ChordFingeringDb private constructor(
      */
     private fun playabilityScore(p: FretPosition): Int {
         val fretted = p.frets.count { it > 0 }
-        val open = p.frets.any { it == 0 }
+        // Only a true baseFret == 1 shape counts as an open-nut position; shifted shapes
+        // that happen to include an open string (e.g. baseFret 6 + open G) must NOT outrank nut shapes.
+        val open = p.baseFret == 1 && p.frets.any { it == 0 }
         val values = p.frets.filter { it > 0 }
         val span = if (values.size > 1) values.max() - values.min() else 0
         val barre = if (p.barres.isNotEmpty()) 5 else 0
-        return if (open) fretted + span * 2 + barre else 100 + (p.baseFret - 1) * 10 + fretted * 8 + span * 6 + barre
+        val firstSounded = p.frets.indexOfFirst { it >= 0 }
+        val lastSounded = p.frets.indexOfLast { it >= 0 }
+        val internalMutes = if (firstSounded >= 0 && lastSounded > firstSounded) {
+            (firstSounded..lastSounded).count { p.frets[it] < 0 }
+        } else 0
+        val internalMutePenalty = internalMutes * 80
+        return if (open) {
+            fretted + span * 2 + barre + internalMutePenalty
+        } else {
+            100 + (p.baseFret - 1) * 10 + fretted * 8 + span * 6 + barre + internalMutePenalty
+        }
     }
 
     companion object {
         // Asset root spellings: 12 canonical keys (C Csharp D Eb E F Fsharp G Ab A Bb B).
-        // A sheet sharp or flat resolves to that canonical key (F#/Gb -> Fsharp).
+        // A sheet sharp or flat (including theoretical enharmonics E#/Fb/B#/Cb) resolves to that canonical key.
         private val ASSET_KEYS = mapOf(
-            "C" to "C", "C#" to "Csharp", "Db" to "Csharp",
-            "D" to "D", "D#" to "Eb", "Eb" to "Eb",
-            "E" to "E",
-            "F" to "F", "F#" to "Fsharp", "Gb" to "Fsharp",
-            "G" to "G", "G#" to "Ab", "Ab" to "Ab",
-            "A" to "A", "A#" to "Bb", "Bb" to "Bb",
-            "B" to "B"
+            "C" to "C", "B#" to "C",
+            "C#" to "Csharp", "Db" to "Csharp",
+            "D" to "D",
+            "D#" to "Eb", "Eb" to "Eb",
+            "E" to "E", "Fb" to "E",
+            "F" to "F", "E#" to "F",
+            "F#" to "Fsharp", "Gb" to "Fsharp",
+            "G" to "G",
+            "G#" to "Ab", "Ab" to "Ab",
+            "A" to "A",
+            "A#" to "Bb", "Bb" to "Bb",
+            "B" to "B", "Cb" to "B"
         )
 
         /**
          * Sheet spellings that differ from the asset's lowercase literals.
-         * Most suffixes (m7, maj7, sus4, add9, …) already match exactly.
+         * Covers standard guitar shorthand ("sus" -> "sus4", "6/9" -> "69", "+" -> "aug",
+         * "o" -> "dim", "mM7" -> "mmaj7", "add2" -> "add9", etc.).
          */
         private val SUFFIX_ALIASES = mapOf(
             "" to listOf("major"),
             "M" to listOf("major"),
             "maj" to listOf("major"),
+            "Maj" to listOf("major"),
+            "major" to listOf("major"),
             "m" to listOf("minor"),
             "min" to listOf("minor"),
+            "Min" to listOf("minor"),
             "minor" to listOf("minor"),
+            "-" to listOf("minor"),
+            "sus" to listOf("sus4"),
+            "4" to listOf("sus4"),
+            "2" to listOf("sus2", "add9"),
+            "sus24" to listOf("sus4", "sus2"),
+            "sus42" to listOf("sus4", "sus2"),
+            "sus2/4" to listOf("sus4", "sus2"),
+            "7sus" to listOf("7sus4"),
+            "9sus" to listOf("9sus4", "11", "7sus4"),
+            "11sus4" to listOf("9sus4", "11", "7sus4"),
+            "add2" to listOf("add9"),
+            "madd2" to listOf("madd9"),
+            "add11" to listOf("add4", "11"),
+            "7add11" to listOf("7add4", "11", "7sus4"),
+            "6/9" to listOf("69"),
+            "m6/9" to listOf("m69"),
+            "+" to listOf("aug"),
+            "aug5" to listOf("aug"),
+            "#5" to listOf("aug"),
+            "+7" to listOf("aug7"),
+            "7+" to listOf("aug7"),
+            "7#5" to listOf("aug7"),
+            "7+5" to listOf("aug7"),
+            "7aug" to listOf("aug7"),
+            "+9" to listOf("aug9"),
+            "9+" to listOf("aug9"),
+            "9#5" to listOf("aug9"),
+            "9aug" to listOf("aug9"),
+            "o" to listOf("dim"),
+            "°" to listOf("dim"),
+            "dim5" to listOf("dim"),
+            "o7" to listOf("dim7"),
+            "°7" to listOf("dim7"),
+            "ø" to listOf("m7b5"),
+            "ø7" to listOf("m7b5"),
+            "m7-5" to listOf("m7b5"),
+            "m7(b5)" to listOf("m7b5"),
+            "-7b5" to listOf("m7b5"),
+            "7-5" to listOf("7b5"),
+            "7-9" to listOf("7b9"),
+            "7+9" to listOf("7#9"),
             "M7" to listOf("maj7"),
+            "Δ" to listOf("maj7"),
+            "Δ7" to listOf("maj7"),
             "M9" to listOf("maj9"),
             "M11" to listOf("maj11"),
-            "M13" to listOf("maj13")
+            "M13" to listOf("maj13"),
+            "mM7" to listOf("mmaj7"),
+            "mMaj7" to listOf("mmaj7"),
+            "m(maj7)" to listOf("mmaj7"),
+            "minmaj7" to listOf("mmaj7"),
+            "m+7" to listOf("mmaj7"),
+            "-maj7" to listOf("mmaj7"),
+            "mM9" to listOf("mmaj9"),
+            "mMaj9" to listOf("mmaj9"),
+            "minmaj9" to listOf("mmaj9")
         )
 
         private fun rootCandidates(root: String): List<String> = buildList {
@@ -153,17 +230,26 @@ class ChordFingeringDb private constructor(
             ASSET_KEYS[root]?.let { if (it != root) add(it) }
         }
 
-        private fun suffixCandidates(suffix: String): List<String> {
-            SUFFIX_ALIASES[suffix]?.let { return it }
-            // Asset literals are lowercase; sheets usually already are too.
-            return if (suffix == suffix.lowercase()) listOf(suffix) else listOf(suffix, suffix.lowercase())
-        }
+        private fun suffixCandidates(suffix: String): List<String> = buildList {
+            SUFFIX_ALIASES[suffix]?.let { addAll(it) }
+            val stripped = suffix.replace("(", "").replace(")", "")
+            if (stripped != suffix) {
+                SUFFIX_ALIASES[stripped]?.let { addAll(it) }
+            }
+            val lower = stripped.lowercase()
+            if (lower != suffix && lower != "m" && lower != "maj") {
+                SUFFIX_ALIASES[lower]?.let { addAll(it) }
+            }
+            add(suffix)
+            if (stripped != suffix) add(stripped)
+            if (lower != suffix) add(lower)
+        }.distinct()
 
         // Bass-note spellings the slash suffixes use in the asset (sharps for
-        // C#/D#/F#/G#, flat for Bb). A sheet may write the enharmonic twin, so we
-        // try the note as written first, then the asset's preferred spelling.
+        // C#/D#/F#/G#, flat for Bb, plus theoretical enharmonics).
         private val BASS_ENHARMONIC = mapOf(
-            "Db" to "C#", "Eb" to "D#", "Gb" to "F#", "Ab" to "G#", "A#" to "Bb"
+            "Db" to "C#", "Eb" to "D#", "Gb" to "F#", "Ab" to "G#", "A#" to "Bb",
+            "E#" to "F", "Fb" to "E", "B#" to "C", "Cb" to "B"
         )
 
         private fun bassCandidates(bass: String): List<String> = buildList {

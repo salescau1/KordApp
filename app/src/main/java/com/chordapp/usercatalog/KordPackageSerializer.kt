@@ -87,10 +87,14 @@ object KordPackageSerializer {
         return list
     }
 
+    fun defaultExportFileName(): String {
+        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        return "kordapp_scraped_$timeStamp.kord"
+    }
+
     fun exportScrapedToFile(context: Context, songs: List<ScrapedSongEntity>): File {
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(exportDir, "kordapp_scraped_$timeStamp.kord")
+        val file = File(exportDir, defaultExportFileName())
         val json = serializeScrapedSongs(songs)
         file.writeText(json)
         return file

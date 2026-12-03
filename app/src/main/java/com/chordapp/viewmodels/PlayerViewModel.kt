@@ -391,7 +391,7 @@ class PlayerViewModel(
 
     companion object {
         /** Auto-scroll cadence bounds, in sheet lines per second. */
-        const val MIN_AUTO_SCROLL_SPEED = 0.5f
+        const val MIN_AUTO_SCROLL_SPEED = 0.25f
         const val MAX_AUTO_SCROLL_SPEED = 4f
     }
 }

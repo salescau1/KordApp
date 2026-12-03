@@ -10,8 +10,8 @@ class PlayerPreferences(context: Context) {
         set(value) { prefs.edit().putBoolean(KEY_KEEP_AWAKE, value).apply() }
 
     var defaultScrollSpeed: Float
-        get() = prefs.getFloat(KEY_SCROLL_SPEED, 1f).coerceIn(0.5f, 4f)
-        set(value) { prefs.edit().putFloat(KEY_SCROLL_SPEED, value.coerceIn(0.5f, 4f)).apply() }
+        get() = prefs.getFloat(KEY_SCROLL_SPEED, 1f).coerceIn(0.25f, 4f)
+        set(value) { prefs.edit().putFloat(KEY_SCROLL_SPEED, value.coerceIn(0.25f, 4f)).apply() }
 
     var appLanguage: String
         get() = prefs.getString(KEY_APP_LANGUAGE, "en") ?: "en"

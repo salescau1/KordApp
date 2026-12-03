@@ -195,11 +195,9 @@ fun CustomPlayerDialog(
                                 val activeTexture = TextureType
                                 if (activeTexture != ThemeTextureType.NONE) {
                                     val resId = when (activeTexture) {
-                                        ThemeTextureType.LEATHER -> R.drawable.texture_leather
                                         ThemeTextureType.PARCHMENT -> R.drawable.texture_paper
                                         ThemeTextureType.CHALKBOARD -> R.drawable.texture_blackboard
                                         ThemeTextureType.GREENBOARD -> R.drawable.texture_greenboard
-                                        ThemeTextureType.CRIMSON_SHADOW -> R.drawable.texture_crimson_shadow
                                         else -> null
                                     }
                                     if (resId != null) {

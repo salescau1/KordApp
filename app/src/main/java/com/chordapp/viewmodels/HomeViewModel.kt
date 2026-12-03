@@ -1,5 +1,6 @@
 package com.chordapp.viewmodels
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.chordapp.charts.ChartEntry
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** A recently played song shown on Home, resolved against the current catalog. */
+@Immutable
 data class RecentSongUi(
     val artist: String,
     val title: String,
@@ -32,6 +34,7 @@ data class RecentSongUi(
 )
 
 /** Runtime catalog facts displayed in expanded Home. */
+@Immutable
 data class HomeCatalogStats(
     val artists: Int,
     val songs: Int,
@@ -39,6 +42,7 @@ data class HomeCatalogStats(
 )
 
 /** One chart row on Home, after resolving whether the local catalog has the song. */
+@Immutable
 data class ChartRowUi(
     val rank: Int,
     val title: String,
@@ -205,10 +209,22 @@ class HomeViewModel(
 
     fun downloadSong(row: ChartRowUi) {
         viewModelScope.launch(Dispatchers.IO) {
-            val scraped = UgSongScraper.searchAndScrapeSong(
-                artist = row.artist,
-                title = row.title
+            val cleanArtist = normalizeWhitespace(row.artist)
+            val cleanRowTitle = cleanTitle(normalizeWhitespace(row.title))
+            var scraped = UgSongScraper.searchAndScrapeSong(
+                artist = cleanArtist,
+                title = cleanRowTitle
             )
+            if (scraped == null) {
+                for (candidate in extractArtistCandidates(cleanArtist, row.title)) {
+                    if (candidate.equals(cleanArtist, ignoreCase = true)) continue
+                    scraped = UgSongScraper.searchAndScrapeSong(
+                        artist = candidate,
+                        title = cleanRowTitle
+                    )
+                    if (scraped != null) break
+                }
+            }
             if (scraped != null) {
                 catalogRepository.insertSong(scraped)
                 val updated = toRowUi(ChartEntry(row.rank, row.title, row.artist))
@@ -255,6 +271,28 @@ class HomeViewModel(
                 fromCache = true,
                 isRefreshing = false
             )
+            if (cachedResolved.any { !it.available }) {
+                refreshJob = viewModelScope.launch(Dispatchers.IO) {
+                    var changed = false
+                    val refreshed = cachedResolved.map { row ->
+                        if (row.available) row
+                        else {
+                            val rechecked = toRowUi(ChartEntry(row.rank, row.title, row.artist))
+                            if (rechecked.available) changed = true
+                            rechecked
+                        }
+                    }
+                    if (changed && _platform.value == platform) {
+                        resolvedRows[platform] = refreshed
+                        chartRepository.saveCachedResolved(platform, refreshed)
+                        _chart.value = ChartState.Loaded(
+                            rows = refreshed.map { it.copy(isFavorite = it.favoriteSourceUrl in favoriteUrls) },
+                            fromCache = true,
+                            isRefreshing = false
+                        )
+                    }
+                }
+            }
             return
         }
 
@@ -327,11 +365,12 @@ class HomeViewModel(
         // Cocokkan lewat kolom ber-index (artist_slug/title_slug), bukan
         // lower(trim(...)) yang memaksa full-table scan — cepat di katalog besar.
         // Teks Spotify membawa hiasan yang tak ada di slug katalog: subtitle sering
-        // memuat banyak artis ("A, B feat. C") dan title punya "(feat...)", " - Remaster",
-        // dsb. Cocok-persis-dua-slug jadi gagal walau lagunya ADA. Coba beberapa
-        // kandidat (mentah -> artis-utama + judul-bersih), pakai yang pertama ketemu.
-        val artistCandidates = listOf(entry.artist, primaryArtist(entry.artist)).distinct()
-        val titleCandidates = listOf(entry.title, cleanTitle(entry.title)).distinct()
+        // memuat banyak artis ("A, B feat. C", atau kolaborator utama berada di urutan
+        // kedua seperti "Lealona, The Jeblogs" dengan NBSP \u00A0) dan title punya
+        // "(feat...)", " - Remaster", dsb. Coba semua kandidat artis & judul bersih.
+        val normTitle = normalizeWhitespace(entry.title)
+        val artistCandidates = extractArtistCandidates(entry.artist, normTitle)
+        val titleCandidates = listOf(normTitle, cleanTitle(normTitle)).filter { it.isNotBlank() }.distinct()
         var artistSlug = ""
         var titleSlug = ""
         var versions = emptyList<com.chordapp.catalog.CatalogSongEntity>()
@@ -343,23 +382,25 @@ class HomeViewModel(
                 if (tSlug.isEmpty()) continue
                 val found = catalogRepository.getSongVersions(aSlug, tSlug)
                 if (found.isNotEmpty()) {
-                    artistSlug = aSlug; titleSlug = tSlug; versions = found
+                    artistSlug = found.first().artistSlug
+                    titleSlug = found.first().titleSlug
+                    versions = found
                     break@outer
                 }
             }
         }
         if (versions.isEmpty()) {
-            // Fallback longgar: hiasan ("feat…", "(Beda)", " - Live") bisa ada di SISI
-            // KATALOG (mis. artist_slug "enau-feat-ari-lesmana", title_slug
-            // "jangan-paksa-rindu-beda"). Pakai slug bersih dari chart sebagai prefix.
-            val aPrefix = catalogSlug(primaryArtist(entry.artist))
-            val tPrefix = catalogSlug(cleanTitle(entry.title))
-            // Sebagian baris katalog menyimpan diakritik dalam bentuk terurai
-            // sehingga tandanya rontok jadi ASCII (mis. "eńau" -> "enau"), tapi
-            // Spotify bisa mengirim bentuk tergabung ("ń"). Coba juga varian
-            // ASCII-fold agar keduanya bertemu. urutan: slug apa adanya dulu.
-            val artistPrefixes = listOf(aPrefix, asciiSlug(primaryArtist(entry.artist))).filter { it.isNotEmpty() }.distinct()
-            val titlePrefixes = listOf(tPrefix, asciiSlug(cleanTitle(entry.title))).filter { it.isNotEmpty() }.distinct()
+            // Fallback longgar: hiasan ("feat…", "(Beda)", " - Live", "& Kolaborator") bisa ada
+            // di SISI KATALOG (mis. artist_slug "the-jeblogs-lealona", title_slug
+            // "jangan-paksa-rindu-beda"). Pakai slug bersih dari semua kandidat artis sebagai prefix.
+            val artistPrefixes = artistCandidates
+                .flatMap { listOf(catalogSlug(it), asciiSlug(it)) }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            val cleanedTitle = cleanTitle(normTitle)
+            val titlePrefixes = listOf(catalogSlug(cleanedTitle), asciiSlug(cleanedTitle))
+                .filter { it.isNotEmpty() }
+                .distinct()
             loop@ for (ap in artistPrefixes) {
                 for (tp in titlePrefixes) {
                     val found = catalogRepository.getSongVersionsByPrefix(ap, tp)
@@ -368,6 +409,30 @@ class HomeViewModel(
                         titleSlug = found.first().titleSlug
                         versions = found
                         break@loop
+                    }
+                }
+            }
+            // Pass 3: fallback exact title_slug ber-index jika kolaborator ada di tengah/akhir artist_slug
+            if (versions.isEmpty()) {
+                val validArtistSlugs = artistPrefixes.filter { it.length >= 3 }
+                if (validArtistSlugs.isNotEmpty()) {
+                    titleLoop@ for (tp in titlePrefixes) {
+                        val byTitle = catalogRepository.getSongVersionsByTitleSlug(tp)
+                        if (byTitle.isEmpty()) continue
+                        val matched = byTitle.filter { song ->
+                            validArtistSlugs.any { aSlug ->
+                                song.artistSlug == aSlug ||
+                                    song.artistSlug.startsWith("$aSlug-") ||
+                                    song.artistSlug.endsWith("-$aSlug") ||
+                                    song.artistSlug.contains("-$aSlug-")
+                            }
+                        }
+                        if (matched.isNotEmpty()) {
+                            artistSlug = matched.first().artistSlug
+                            titleSlug = matched.first().titleSlug
+                            versions = matched
+                            break@titleLoop
+                        }
                     }
                 }
             }
@@ -390,6 +455,10 @@ class HomeViewModel(
         )
     }
 
+    /** Normalisasi NBSP (\u00A0) dan spasi unicode menjadi spasi ASCII biasa. */
+    private fun normalizeWhitespace(raw: String): String =
+        raw.replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
+
     /** Slug dengan diakritik dilipat ke ASCII (NFD lalu buang tanda gabung). */
     private fun asciiSlug(raw: String): String {
         val n = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
@@ -398,11 +467,36 @@ class HomeViewModel(
     }
 
     /**
+     * Ekstrak seluruh kandidat artis dari subtitle chart Spotify maupun tag (feat. …) di judul.
+     * Contoh: "Lealona,\u00A0The Jeblogs" -> ["Lealona, The Jeblogs", "Lealona", "The Jeblogs"].
+     */
+    private fun extractArtistCandidates(rawArtist: String, rawTitle: String): List<String> {
+        val normArtist = normalizeWhitespace(rawArtist)
+        val candidates = linkedSetOf<String>()
+        if (normArtist.isNotEmpty()) candidates.add(normArtist)
+
+        val splitRegex = Regex("(?i)(?:\\s*,\\s*|\\s+&\\s+|\\s+feat\\.?\\s+|\\s+ft\\.?\\s+|\\s+featuring\\s+|\\s+with\\s+|\\s+x\\s+)")
+        normArtist.split(splitRegex)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { candidates.add(it) }
+
+        val featInTitle = Regex("(?i)[(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|with)\\s+([^)\\]]+)[)\\]]")
+        featInTitle.findAll(rawTitle).forEach { match ->
+            match.groupValues.getOrNull(1)?.split(splitRegex)
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.forEach { candidates.add(it) }
+        }
+        return candidates.toList()
+    }
+
+    /**
      * Artis utama dari string chart Spotify: subtitle sering "A, B feat. C" / "A & B" /
      * "A x B". Katalog menyimpan lagu di bawah artis utamanya, jadi ambil token pertama.
      */
     private fun primaryArtist(raw: String): String {
-        var s = raw
+        var s = normalizeWhitespace(raw)
         for (sep in listOf(" feat.", " feat ", " ft.", " ft ", " featuring ")) {
             val i = s.lowercase().indexOf(sep)
             if (i >= 0) s = s.substring(0, i)

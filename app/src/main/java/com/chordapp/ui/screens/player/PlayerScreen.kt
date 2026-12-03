@@ -10,9 +10,13 @@ import java.io.File
 import com.chordapp.R
 import com.chordapp.ui.theme.ThemeTextureType
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,8 +27,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.VerticalPager
@@ -127,8 +131,11 @@ internal fun autoScrollDeltaPx(elapsedNanos: Long, linesPerSecond: Float, lineHe
 internal fun nextPage(currentPage: Int, pageCount: Int): Int? =
     (currentPage + 1).takeIf { it < pageCount }
 
-private fun speedLabel(speed: Float): String {
-    val v = if (speed % 1f == 0f) speed.toInt().toString() else String.format("%.1f", speed)
+internal fun speedLabel(speed: Float): String {
+    val rounded = kotlin.math.round(speed * 100f) / 100f
+    val v = String.format(java.util.Locale.US, "%.2f", rounded)
+        .trimEnd('0')
+        .trimEnd('.')
     return "$v×"
 }
 
@@ -209,8 +216,7 @@ private fun PageLine(
 }
 
 /**
- * Vertical pagination indicator rail along the right edge of the sheet,
- * positioned at the exact same location as [AutoScrollRail].
+ * Vertical pagination indicator rail along the right edge of the sheet.
  * Displays vertical dots/pills top-to-bottom for the pages.
  */
 @Composable
@@ -353,7 +359,7 @@ private fun PagedSheet(
     ) {
         VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { pageIndex ->
             val page = pages.getOrNull(pageIndex) ?: return@VerticalPager
-            val customConfig by CustomPlayerManager.config.collectAsState()
+            val customConfig = LocalCustomPlayerConfig.current
             val sectionColor = if (customConfig.enabled) customConfig.getSectionColor() else PrimaryText
             Column(
                 modifier = Modifier
@@ -438,88 +444,106 @@ private fun PagedSheet(
 }
 
 /**
- * Vertical auto-scroll speed slider, shown only while auto-scroll is running.
- * Appears along the right edge of the sheet: drag/tap higher = faster, lower =
- * slower. A custom Canvas slider keeps the drag axis unambiguous (no rotation).
+ * Horizontal auto-scroll speed slider bar shown inside the bottom dock while
+ * auto-scroll is active. Drag/tap left = slower (0.25×), right = faster (4×).
+ * Tapping Pause turns auto-scroll off and restores the main dock controls.
  */
 @Composable
-private fun BoxScope.AutoScrollRail(
+private fun AutoScrollSliderBar(
     speed: Float,
-    onSpeedChange: (Float) -> Unit
+    onSpeedChange: (Float) -> Unit,
+    onPauseClick: () -> Unit
 ) {
-    val minSpeed = 0.5f
-    val maxSpeed = 4f
+    val minSpeed = PlayerViewModel.MIN_AUTO_SCROLL_SPEED
+    val maxSpeed = PlayerViewModel.MAX_AUTO_SCROLL_SPEED
     var trackPx by remember { mutableStateOf(1f) }
-    val railDp = 200.dp
 
-    fun valueAt(yPx: Float): Float {
-        val h = trackPx
-        if (h <= 0f) return speed
-        val f = (yPx.coerceIn(0f, h)) / h // 0 top .. 1 bottom
-        return maxSpeed - f * (maxSpeed - minSpeed)
+    fun valueAt(xPx: Float): Float {
+        val w = trackPx
+        if (w <= 0f) return speed
+        val f = (xPx.coerceIn(0f, w)) / w // 0 left .. 1 right
+        val raw = minSpeed + f * (maxSpeed - minSpeed)
+        return (kotlin.math.round(raw * 20f) / 20f).coerceIn(minSpeed, maxSpeed)
     }
 
-    Column(
+    Row(
         modifier = Modifier
-            .align(Alignment.CenterEnd)
-            .padding(PaddingValues(start = 0.dp, top = 8.dp, end = 2.dp, bottom = 8.dp))
-            .width(48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        SymbolicIconButton(
+            icon = Icons.Filled.Pause,
+            contentDescription = "Pause Auto Scroll",
+            active = true,
+            onClick = onPauseClick
+        )
+
         Box(
             modifier = Modifier
-                .width(40.dp)
-                .height(railDp)
-                .onSizeChanged { trackPx = it.height.toFloat() }
-                .pointerInput(Unit) {
-                    detectTapGestures { offset -> onSpeedChange(valueAt(offset.y)) }
+                .weight(1f)
+                .height(36.dp)
+                .onSizeChanged { trackPx = it.width.toFloat() }
+                .pointerInput(minSpeed, maxSpeed) {
+                    detectTapGestures { offset -> onSpeedChange(valueAt(offset.x)) }
                 }
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures { change, _ ->
+                .pointerInput(minSpeed, maxSpeed) {
+                    detectHorizontalDragGestures { change, _ ->
                         change.consume()
-                        onSpeedChange(valueAt(change.position.y))
+                        onSpeedChange(valueAt(change.position.x))
                     }
-                }
+                },
+            contentAlignment = Alignment.Center
         ) {
             val frac = ((speed - minSpeed) / (maxSpeed - minSpeed)).coerceIn(0f, 1f)
-            val clampedThumbY = ((1f - frac) * trackPx).coerceIn(0f, trackPx)
+            val clampedThumbX = (frac * trackPx).coerceIn(0f, trackPx)
             val trackBorder = Border
             val trackAccent = AccentGold
             val thumbSurface = CardSurface
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val stroke = 6.dp.toPx()
-                val left = (size.width - stroke) / 2f
-                // Background inactive track (Border gray)
+                val top = (size.height - stroke) / 2f
+                // Background inactive track
                 drawRoundRect(
                     color = trackBorder,
-                    topLeft = Offset(left, 0f),
-                    size = Size(stroke, size.height),
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width, stroke),
                     cornerRadius = CornerRadius(stroke / 2f)
                 )
-                // Active track (AccentGold yellow) - Fills from clamped thumb down to bottom
-                val filledHeight = size.height - clampedThumbY
-                if (filledHeight > 0f) {
+                // Active track from left to thumb
+                if (clampedThumbX > 0f) {
                     drawRoundRect(
                         color = trackAccent,
-                        topLeft = Offset(left, clampedThumbY),
-                        size = Size(stroke, filledHeight),
+                        topLeft = Offset(0f, top),
+                        size = Size(clampedThumbX.coerceAtMost(size.width), stroke),
                         cornerRadius = CornerRadius(stroke / 2f)
                     )
                 }
                 // Thumb circle with contrasting center dot
-                val cy = clampedThumbY.coerceIn(stroke, size.height - stroke)
-                drawCircle(trackAccent, radius = stroke * 1.25f, center = Offset(size.width / 2f, cy))
-                drawCircle(thumbSurface, radius = stroke * 0.45f, center = Offset(size.width / 2f, cy))
+                val cx = clampedThumbX.coerceIn(stroke, (size.width - stroke).coerceAtLeast(stroke))
+                val cy = size.height / 2f
+                drawCircle(trackAccent, radius = stroke * 1.35f, center = Offset(cx, cy))
+                drawCircle(thumbSurface, radius = stroke * 0.5f, center = Offset(cx, cy))
             }
         }
-        Text(
-            speedLabel(speed),
-            color = AccentGold,
-            fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(top = 4.dp)
-        )
+
+        Box(
+            modifier = Modifier
+                .widthIn(min = 48.dp)
+                .background(AccentGold.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                .border(1.dp, AccentGold.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = speedLabel(speed),
+                color = AccentGold,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -590,7 +614,7 @@ private fun SymbolicIconButton(
     val tint = if (active) activeColor else PrimaryText.copy(alpha = 0.85f)
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(36.dp)
             .clip(CircleShape)
             .background(bg)
             .clickable(onClick = onClick),
@@ -628,7 +652,7 @@ private fun TransposeSegment(
     ) {
         Box(
             modifier = Modifier
-                .size(width = 28.dp, height = 34.dp)
+                .size(width = 26.dp, height = 34.dp)
                 .clickable(onClick = onDown),
             contentAlignment = Alignment.Center
         ) {
@@ -644,7 +668,7 @@ private fun TransposeSegment(
 
         Box(
             modifier = Modifier
-                .widthIn(min = 28.dp)
+                .widthIn(min = 26.dp)
                 .height(34.dp)
                 .padding(horizontal = 4.dp)
                 .clickable(onClick = onReset),
@@ -663,7 +687,7 @@ private fun TransposeSegment(
 
         Box(
             modifier = Modifier
-                .size(width = 28.dp, height = 34.dp)
+                .size(width = 26.dp, height = 34.dp)
                 .clickable(onClick = onUp),
             contentAlignment = Alignment.Center
         ) {
@@ -700,7 +724,7 @@ private fun FontSizeSegment(
     ) {
         Box(
             modifier = Modifier
-                .size(width = 28.dp, height = 34.dp)
+                .size(width = 26.dp, height = 34.dp)
                 .clickable(onClick = onDecrease),
             contentAlignment = Alignment.Center
         ) {
@@ -716,7 +740,7 @@ private fun FontSizeSegment(
 
         Box(
             modifier = Modifier
-                .size(width = 28.dp, height = 34.dp)
+                .size(width = 26.dp, height = 34.dp)
                 .clickable(onClick = onReset),
             contentAlignment = Alignment.Center
         ) {
@@ -732,7 +756,7 @@ private fun FontSizeSegment(
 
         Box(
             modifier = Modifier
-                .size(width = 28.dp, height = 34.dp)
+                .size(width = 26.dp, height = 34.dp)
                 .clickable(onClick = onIncrease),
             contentAlignment = Alignment.Center
         ) {
@@ -1074,123 +1098,123 @@ fun PlayerScreen(
 
         // Sheet reading area
         val lines = if (hasContent) currentSheet!!.lines else emptyList()
-        when {
-            !hasContent -> Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    strings.noSheetContent,
-                    color = MutedText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
-                )
-            }
-            isPageFlip -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = sheetTopPadding, bottom = sheetBottomPadding)
+        CompositionLocalProvider(LocalCustomPlayerConfig provides customConfig) {
+            when {
+                !hasContent -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    PagedSheet(
-                        lines = lines,
-                        fontSize = fontSize,
-                        transposeDelta = transposeDelta,
-                        contentKey = currentSong.sourceUrl,
-                        requestDiagram = requestDiagram
+                    Text(
+                        strings.noSheetContent,
+                        color = MutedText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
                     )
                 }
-            }
-            else -> {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        top = sheetTopPadding,
-                        bottom = sheetBottomPadding,
-                        start = 16.dp,
-                        end = 16.dp
-                    )
-                ) {
-                    itemsIndexed(
-                        items = lines,
-                        key = { idx, _ -> idx },
-                        contentType = { _, line ->
-                            when (line) {
-                                is SheetLine.Blank -> 0
-                                is SheetLine.Section -> 1
-                                is SheetLine.Lyric -> 2
-                                is SheetLine.Chords -> if (line.isBarLine) 3 else 4
-                            }
-                        }
-                    ) { idx, line ->
-                        // Chord+lyric wrap sebagai satu blok: chord tetap di atas
-                        // katanya dan turun bersama katanya ketika baris tidak muat.
-                        // Index tetap 1:1 dengan `lines` supaya anchor scroll saat
-                        // ganti versi tetap valid.
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            when (line) {
-                                is SheetLine.Blank -> {
-                                    Spacer(modifier = Modifier.height((fontSize * 1.5).dp))
+                isPageFlip -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = sheetTopPadding, bottom = sheetBottomPadding)
+                    ) {
+                        PagedSheet(
+                            lines = lines,
+                            fontSize = fontSize,
+                            transposeDelta = transposeDelta,
+                            contentKey = currentSong.sourceUrl,
+                            requestDiagram = requestDiagram
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            top = sheetTopPadding,
+                            bottom = sheetBottomPadding,
+                            start = 16.dp,
+                            end = 16.dp
+                        )
+                    ) {
+                        itemsIndexed(
+                            items = lines,
+                            key = { idx, _ -> idx },
+                            contentType = { _, line ->
+                                when (line) {
+                                    is SheetLine.Blank -> 0
+                                    is SheetLine.Section -> 1
+                                    is SheetLine.Lyric -> 2
+                                    is SheetLine.Chords -> if (line.isBarLine) 3 else 4
                                 }
-                                is SheetLine.Section -> {
-                                    val sectionColor = if (isCustomActive) customConfig.getSectionColor() else PrimaryText
-                                    AppSheetText(
-                                        text = line.text,
-                                        color = sectionColor,
-                                        fontWeight = FontWeight.Bold,
+                            }
+                        ) { idx, line ->
+                            // Chord+lyric wrap sebagai satu blok: chord tetap di atas
+                            // katanya dan turun bersama katanya ketika baris tidak muat.
+                            // Index tetap 1:1 dengan `lines` supaya anchor scroll saat
+                            // ganti versi tetap valid.
+                            if (line is SheetLine.Lyric) {
+                                val prev = lines.getOrNull(idx - 1)
+                                val pairedWithPrev = prev is SheetLine.Chords && !prev.isBarLine
+                                if (!pairedWithPrev) {
+                                    ChordLyricFlow(
+                                        chordLine = null,
+                                        lyric = line.text,
                                         fontSize = fontSize,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 16.dp, bottom = 4.dp)
+                                        transposeDelta = transposeDelta,
+                                        requestDiagram = requestDiagram,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
-                                is SheetLine.Lyric -> {
-                                    // Lirik yang sudah dipasangkan ke baris chord di
-                                    // atasnya dirender oleh chord itu; jangan dobel.
-                                    val prev = lines.getOrNull(idx - 1)
-                                    val pairedWithPrev = prev is SheetLine.Chords && !prev.isBarLine
-                                    if (!pairedWithPrev) {
-                                        ChordLyricFlow(
-                                            chordLine = null,
-                                            lyric = line.text,
+                            } else {
+                                when (line) {
+                                    is SheetLine.Blank -> {
+                                        Spacer(modifier = Modifier.height((fontSize * 1.5).dp))
+                                    }
+                                    is SheetLine.Section -> {
+                                        val sectionColor = if (isCustomActive) customConfig.getSectionColor() else PrimaryText
+                                        AppSheetText(
+                                            text = line.text,
+                                            color = sectionColor,
+                                            fontWeight = FontWeight.Bold,
                                             fontSize = fontSize,
-                                            transposeDelta = transposeDelta,
-                                            requestDiagram = requestDiagram
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 16.dp, bottom = 4.dp)
                                         )
                                     }
-                                }
-                                is SheetLine.Chords -> {
-                                    if (line.isBarLine) {
-                                        BarLineFlow(
-                                            barLine = line,
-                                            fontSize = fontSize,
-                                            transposeDelta = transposeDelta,
-                                            requestDiagram = requestDiagram
-                                        )
-                                    } else {
-                                        ChordLyricFlow(
-                                            chordLine = line,
-                                            lyric = (lines.getOrNull(idx + 1) as? SheetLine.Lyric)?.text,
-                                            fontSize = fontSize,
-                                            transposeDelta = transposeDelta,
-                                            requestDiagram = requestDiagram
-                                        )
+                                    is SheetLine.Chords -> {
+                                        if (line.isBarLine) {
+                                            BarLineFlow(
+                                                barLine = line,
+                                                fontSize = fontSize,
+                                                transposeDelta = transposeDelta,
+                                                requestDiagram = requestDiagram,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        } else {
+                                            ChordLyricFlow(
+                                                chordLine = line,
+                                                lyric = (lines.getOrNull(idx + 1) as? SheetLine.Lyric)?.text,
+                                                fontSize = fontSize,
+                                                transposeDelta = transposeDelta,
+                                                requestDiagram = requestDiagram,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
                                     }
+                                    is SheetLine.Lyric -> Unit
                                 }
                             }
                         }
+                        item { Spacer(modifier = Modifier.height(30.dp)) }
                     }
-                    item { Spacer(modifier = Modifier.height(30.dp)) }
-                }
-
-                if (autoScrollSpeed > 0f) {
-                    AutoScrollRail(speed = autoScrollSpeed) { viewModel.setAutoScrollSpeed(it) }
                 }
             }
         }
 
-        // Top Fadeout Scrim: Universal dark vignette so lyrics scroll out cleanly across all themes
+        // Top Fadeout Scrim: matches dark/light theme background cleanly
+        val scrimColor = if (isDarkTheme) Color.Black else Background
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1198,8 +1222,8 @@ fun PlayerScreen(
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.85f),
-                        0.55f to Color.Black.copy(alpha = 0.45f),
+                        0.0f to scrimColor.copy(alpha = 0.88f),
+                        0.55f to scrimColor.copy(alpha = 0.45f),
                         1.0f to Color.Transparent
                     )
                 )
@@ -1404,7 +1428,7 @@ fun PlayerScreen(
             )
         }
 
-        // Bottom Fadeout Scrim: Universal dark vignette so lyrics scroll out cleanly across all themes
+        // Bottom Fadeout Scrim: matches dark/light theme background cleanly
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1413,74 +1437,103 @@ fun PlayerScreen(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.45f to Color.Black.copy(alpha = 0.45f),
-                        1.0f to Color.Black.copy(alpha = 0.85f)
+                        0.45f to scrimColor.copy(alpha = 0.45f),
+                        1.0f to scrimColor.copy(alpha = 0.88f)
                     )
                 )
         )
 
-        // Bottom Floating Symbolic Dock: (scroll flip transpose size lampu)
+        // Bottom Floating Symbolic Dock:
+        // Off -> [AutoScroll][PageFlip][Transpose][FontSize][KeepScreenOn]
+        // Active -> Horizontal AutoScroll speed slider (0.25×..4×) + Pause button
+        val isAutoScrollActive = autoScrollSpeed > 0f
         Surface(
             shape = RoundedCornerShape(32.dp),
             color = CardSurface.copy(alpha = 0.95f),
-            border = BorderStroke(1.dp, Border),
+            border = BorderStroke(
+                1.dp,
+                if (isAutoScrollActive) AccentGold.copy(alpha = 0.5f) else Border
+            ),
             shadowElevation = 8.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                .padding(start = 10.dp, end = 10.dp, bottom = 12.dp)
+                .then(
+                    if (isAutoScrollActive) {
+                        Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // Auto Scroll (▶ / ⏸)
-                SymbolicIconButton(
-                    icon = if (autoScrollSpeed > 0f) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = "Auto Scroll",
-                    active = autoScrollSpeed > 0f,
-                    onClick = { viewModel.toggleAutoScroll() }
-                )
+            AnimatedContent(
+                targetState = isAutoScrollActive,
+                transitionSpec = {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(150))
+                },
+                label = "playerBottomDockMode"
+            ) { scrolling ->
+                if (scrolling) {
+                    AutoScrollSliderBar(
+                        speed = autoScrollSpeed.coerceAtLeast(PlayerViewModel.MIN_AUTO_SCROLL_SPEED),
+                        onSpeedChange = { viewModel.setAutoScrollSpeed(it) },
+                        onPauseClick = { viewModel.toggleAutoScroll() }
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        // Auto Scroll (▶)
+                        SymbolicIconButton(
+                            icon = Icons.Filled.PlayArrow,
+                            contentDescription = "Auto Scroll",
+                            active = false,
+                            onClick = { viewModel.toggleAutoScroll() }
+                        )
 
-                // Page Flip (📖)
-                SymbolicIconButton(
-                    icon = Icons.AutoMirrored.Filled.MenuBook,
-                    contentDescription = "Page Flip",
-                    active = isPageFlip,
-                    onClick = { viewModel.togglePageFlip() }
-                )
+                        // Page Flip (📖)
+                        SymbolicIconButton(
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = "Page Flip",
+                            active = isPageFlip,
+                            onClick = { viewModel.togglePageFlip() }
+                        )
 
-                Box(modifier = Modifier.width(1.dp).height(20.dp).background(Border.copy(alpha = 0.7f)))
+                        Box(modifier = Modifier.width(1.dp).height(20.dp).background(Border.copy(alpha = 0.7f)))
 
-                // Transpose (− 0 +) - tap 0 resets to 0
-                TransposeSegment(
-                    delta = transposeDelta,
-                    onDown = { viewModel.transposeDown() },
-                    onReset = { viewModel.resetTranspose() },
-                    onUp = { viewModel.transposeUp() }
-                )
+                        // Transpose (− 0 +) - tap 0 resets to 0
+                        TransposeSegment(
+                            delta = transposeDelta,
+                            onDown = { viewModel.transposeDown() },
+                            onReset = { viewModel.resetTranspose() },
+                            onUp = { viewModel.transposeUp() }
+                        )
 
-                Box(modifier = Modifier.width(1.dp).height(20.dp).background(Border.copy(alpha = 0.7f)))
+                        Box(modifier = Modifier.width(1.dp).height(20.dp).background(Border.copy(alpha = 0.7f)))
 
-                // Font Size (a 0 A) - tap 0 resets to default (14sp)
-                FontSizeSegment(
-                    fontSize = fontSize,
-                    onDecrease = { viewModel.decreaseFontSize() },
-                    onReset = { viewModel.resetFontSize() },
-                    onIncrease = { viewModel.increaseFontSize() }
-                )
+                        // Font Size (a 0 A) - tap 0 resets to default (14sp)
+                        FontSizeSegment(
+                            fontSize = fontSize,
+                            onDecrease = { viewModel.decreaseFontSize() },
+                            onReset = { viewModel.resetFontSize() },
+                            onIncrease = { viewModel.increaseFontSize() }
+                        )
 
-                Box(modifier = Modifier.width(1.dp).height(20.dp).background(Border.copy(alpha = 0.7f)))
+                        Box(modifier = Modifier.width(1.dp).height(20.dp).background(Border.copy(alpha = 0.7f)))
 
-                // Keep Screen Awake (💡 Lampu identik warna kuning/emas terang di semua tema)
-                SymbolicIconButton(
-                    icon = if (keepScreenAwake) Icons.Filled.Lightbulb else Icons.Outlined.Lightbulb,
-                    contentDescription = "Keep Screen On",
-                    active = keepScreenAwake,
-                    activeColor = Color(0xFFFFD54F), // Lampu Kuning/Emas Terang Otentik
-                    onClick = { viewModel.toggleKeepScreenAwake() }
-                )
+                        // Keep Screen Awake (💡 Lampu identik warna kuning/emas kontras dengan tema)
+                        SymbolicIconButton(
+                            icon = if (keepScreenAwake) Icons.Filled.Lightbulb else Icons.Outlined.Lightbulb,
+                            contentDescription = "Keep Screen On",
+                            active = keepScreenAwake,
+                            activeColor = if (isDarkTheme) Color(0xFFFFD54F) else Color(0xFFB45309),
+                            onClick = { viewModel.toggleKeepScreenAwake() }
+                        )
+                    }
+                }
             }
         }
 
@@ -1597,11 +1650,9 @@ private fun PlayerThemedTexture(textureType: ThemeTextureType) {
     if (textureType == ThemeTextureType.NONE) return
 
     val resId = when (textureType) {
-        ThemeTextureType.LEATHER -> R.drawable.texture_leather
         ThemeTextureType.PARCHMENT -> R.drawable.texture_paper
         ThemeTextureType.CHALKBOARD -> R.drawable.texture_blackboard
         ThemeTextureType.GREENBOARD -> R.drawable.texture_greenboard
-        ThemeTextureType.CRIMSON_SHADOW -> R.drawable.texture_crimson_shadow
         ThemeTextureType.NONE -> return
     }
 
@@ -1611,4 +1662,12 @@ private fun PlayerThemedTexture(textureType: ThemeTextureType) {
         modifier = Modifier.fillMaxSize(),
         contentScale = androidx.compose.ui.layout.ContentScale.Crop
     )
+    if (textureType == ThemeTextureType.PARCHMENT) {
+        // Soften darker parchment edges so dark ink & crimson chords stay >= WCAG AA across the whole sheet
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Background.copy(alpha = 0.50f))
+        )
+    }
 }

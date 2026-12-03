@@ -11,6 +11,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.chordapp.ui.theme.MutedGold
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -148,8 +151,22 @@ fun SplashScreen(navController: NavHostController) {
                         text = "App",
                         fontSize = 34.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = BrandGold
+                        color = if (com.chordapp.ui.theme.LocalChordAppColors.current.isDark) BrandGold else AccentGold
                     )
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .background(MutedGold, RoundedCornerShape(6.dp))
+                            .border(1.dp, AccentGold.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "2.1 BETA",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = AccentGold
+                        )
+                    }
                 }
                 Spacer(Modifier.height(3.dp))
                 // Area tagline dengan tinggi tetap supaya layout tidak loncat.

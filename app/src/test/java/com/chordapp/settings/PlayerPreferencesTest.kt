@@ -56,6 +56,6 @@ class PlayerPreferencesTest {
         assertEquals(4f, PlayerPreferences(context).defaultScrollSpeed)
 
         preferences.defaultScrollSpeed = 0.1f
-        assertEquals(0.5f, PlayerPreferences(context).defaultScrollSpeed)
+        assertEquals(0.25f, PlayerPreferences(context).defaultScrollSpeed)
     }
 }

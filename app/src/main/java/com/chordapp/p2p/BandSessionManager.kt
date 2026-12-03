@@ -787,7 +787,7 @@ object BandSessionManager {
                                         scrapedAt = ""
                                     )
                                     try {
-                                        com.chordapp.catalog.CatalogDatabase.getDatabase(ctx).catalogDao().insertSong(entity)
+                                        com.chordapp.usercatalog.UserCatalogRepository(ctx).insertScrapedSong(entity)
                                     } catch (_: Exception) {}
                                 }
                                 _incomingSong.emit(payload)

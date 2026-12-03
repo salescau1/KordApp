@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
-import com.chordapp.settings.CustomPlayerManager
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.chordapp.settings.CustomPlayerConfig
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -118,9 +118,11 @@ internal fun buildChordLyricSegments(
     return segments
 }
 
+internal val LocalCustomPlayerConfig = staticCompositionLocalOf { CustomPlayerConfig() }
+
 /**
- * Renders text with optional diffuse centered ambient shadow and/or outline,
- * reacting dynamically to Custom Player styling if enabled, or falling back to theme defaults.
+ * Renders text with lightweight 1-pass shadow (or optional stroke outline in Custom Player),
+ * reading [LocalCustomPlayerConfig] once from the screen root instead of subscribing per word.
  */
 @Composable
 internal fun AppSheetText(
@@ -135,10 +137,10 @@ internal fun AppSheetText(
     outlineEnabled: Boolean? = null,
     outlineLevel: String? = null
 ) {
-    val customConfig by CustomPlayerManager.config.collectAsState()
+    val customConfig = LocalCustomPlayerConfig.current
     val isCustomActive = customConfig.enabled
 
-    val effectiveShadowEnabled = shadowEnabled ?: if (isCustomActive) customConfig.shadowEnabled else true
+    val effectiveShadowEnabled = shadowEnabled ?: if (isCustomActive) customConfig.shadowEnabled else isDark
     val effectiveShadowLevel = shadowLevel ?: if (isCustomActive) customConfig.shadowLevel else "medium"
 
     val effectiveOutlineEnabled = outlineEnabled ?: if (isCustomActive) customConfig.outlineEnabled else false
@@ -146,14 +148,45 @@ internal fun AppSheetText(
 
     val density = LocalDensity.current
 
-    val (wideBlurPx, coreBlurPx, shadowAlpha) = remember(density, effectiveShadowLevel, isDark) {
+    val (shadowBlurPx, shadowAlpha) = remember(density, effectiveShadowLevel, isDark) {
         with(density) {
             when (effectiveShadowLevel) {
-                "thin" -> Triple(5.dp.toPx(), 2.dp.toPx(), if (isDark) 0.65f else 0.40f)
-                "thick" -> Triple(16.dp.toPx(), 6.dp.toPx(), if (isDark) 1.0f else 0.85f)
-                else -> Triple(10.dp.toPx(), 4.dp.toPx(), if (isDark) 0.95f else 0.70f)
+                "thin" -> 1.5.dp.toPx() to if (isDark) 0.55f else 0.30f
+                "thick" -> 4.5.dp.toPx() to if (isDark) 0.90f else 0.65f
+                else -> 2.5.dp.toPx() to if (isDark) 0.75f else 0.45f
             }
         }
+    }
+
+    val shadowColor = remember(isDark, color, shadowAlpha) {
+        if (isDark) {
+            Color.Black.copy(alpha = shadowAlpha)
+        } else {
+            if (color == UnifiedChordGold) Color.Black.copy(alpha = (shadowAlpha * 0.85f).coerceIn(0f, 1f))
+            else Color.Black.copy(alpha = (shadowAlpha * 0.35f).coerceIn(0f, 1f))
+        }
+    }
+
+    val shadowObj = if (effectiveShadowEnabled) {
+        Shadow(
+            color = shadowColor,
+            offset = if (isDark) Offset(1.5f, 1.5f) else Offset.Zero,
+            blurRadius = shadowBlurPx
+        )
+    } else null
+
+    if (!effectiveOutlineEnabled) {
+        // Fast single-Text path (no extra Box wrapper or duplicate Text draw per word)
+        Text(
+            text = text,
+            color = color,
+            fontWeight = fontWeight,
+            fontFamily = FontFamily.Monospace,
+            fontSize = fontSize.sp,
+            style = TextStyle(drawStyle = Fill, shadow = shadowObj),
+            modifier = modifier
+        )
+        return
     }
 
     val outlineStrokePx = remember(density, effectiveOutlineLevel) {
@@ -166,60 +199,25 @@ internal fun AppSheetText(
         }
     }
 
-    val shadowColor = remember(isDark, color, shadowAlpha) {
-        if (isDark) {
-            Color.Black.copy(alpha = shadowAlpha)
-        } else {
-            if (color == UnifiedChordGold) Color.Black.copy(alpha = (shadowAlpha * 0.9f).coerceIn(0f, 1f))
-            else Color.Black.copy(alpha = (shadowAlpha * 0.4f).coerceIn(0f, 1f))
-        }
-    }
-
-    val shadowObj = if (effectiveShadowEnabled) {
-        Shadow(color = shadowColor, offset = Offset.Zero, blurRadius = coreBlurPx)
-    } else null
-
-    val wideShadowObj = if (effectiveShadowEnabled) {
-        Shadow(color = shadowColor, offset = Offset.Zero, blurRadius = wideBlurPx)
-    } else null
-
     Box(modifier = modifier) {
-        if (effectiveOutlineEnabled) {
-            // Outline layer with stroke + outer shadow
-            Text(
-                text = text,
-                color = Color.Black.copy(alpha = 0.95f),
-                fontWeight = fontWeight,
-                fontFamily = FontFamily.Monospace,
-                fontSize = fontSize.sp,
-                style = TextStyle(
-                    drawStyle = Stroke(width = outlineStrokePx, join = StrokeJoin.Round),
-                    shadow = wideShadowObj
-                )
+        Text(
+            text = text,
+            color = Color.Black.copy(alpha = 0.95f),
+            fontWeight = fontWeight,
+            fontFamily = FontFamily.Monospace,
+            fontSize = fontSize.sp,
+            style = TextStyle(
+                drawStyle = Stroke(width = outlineStrokePx, join = StrokeJoin.Round),
+                shadow = shadowObj
             )
-        } else if (effectiveShadowEnabled) {
-            // Wide ambient blur cloud layer
-            Text(
-                text = text,
-                color = shadowColor,
-                fontWeight = fontWeight,
-                fontFamily = FontFamily.Monospace,
-                fontSize = fontSize.sp,
-                style = TextStyle(shadow = wideShadowObj)
-            )
-        }
-
-        // Top Fill layer
+        )
         Text(
             text = text,
             color = color,
             fontWeight = fontWeight,
             fontFamily = FontFamily.Monospace,
             fontSize = fontSize.sp,
-            style = TextStyle(
-                drawStyle = Fill,
-                shadow = if (!effectiveOutlineEnabled && effectiveShadowEnabled) shadowObj else null
-            )
+            style = TextStyle(drawStyle = Fill)
         )
     }
 }
@@ -242,7 +240,7 @@ internal fun ChordLyricFlow(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalChordAppColors.current.isDark
-    val customConfig by CustomPlayerManager.config.collectAsState()
+    val customConfig = LocalCustomPlayerConfig.current
     val isCustomActive = customConfig.enabled
 
     val chordColor = if (isCustomActive) customConfig.getChordColor() else ChordText
@@ -348,7 +346,7 @@ internal fun BarLineFlow(
         ChordParser.buildBarSegments(barLine)
     }
     val isDark = LocalChordAppColors.current.isDark
-    val customConfig by CustomPlayerManager.config.collectAsState()
+    val customConfig = LocalCustomPlayerConfig.current
     val isCustomActive = customConfig.enabled
 
     val chordColor = if (isCustomActive) customConfig.getChordColor() else ChordText

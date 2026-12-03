@@ -160,4 +160,44 @@ class ScrapedCatalogIntegrationTest {
         assertEquals("High School in Jakarta", itemSong.title)
         assertEquals("NIKI", itemSong.artist)
     }
+
+    @Test
+    fun testExportScrapedToUriWritesValidKordPackageAndPreservesExtension() = runBlocking {
+        catalogRepo.insertSong(testScrapedSong)
+        val defaultName = KordPackageSerializer.defaultExportFileName()
+        assertTrue(defaultName.startsWith("kordapp_scraped_"))
+        assertTrue(defaultName.endsWith(".kord"))
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val targetUri = android.net.Uri.parse("content://com.chordapp.test/exports/$defaultName")
+        val outputBuffer = java.io.ByteArrayOutputStream()
+        org.robolectric.Shadows.shadowOf(context.contentResolver)
+            .registerOutputStream(targetUri, outputBuffer)
+
+        val vm = com.chordapp.viewmodels.SettingsViewModel(context, catalogRepo)
+        var done = false
+        var exportError: String? = null
+        vm.exportScrapedToUri(
+            uri = targetUri,
+            onSuccess = { done = true },
+            onError = { msg ->
+                exportError = msg
+                done = true
+            }
+        )
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (!done && System.currentTimeMillis() < deadline) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            if (!done) Thread.sleep(10)
+        }
+        assertTrue("exportScrapedToUri timed out", done)
+        assertNull(exportError)
+
+        val writtenJson = outputBuffer.toString(Charsets.UTF_8.name())
+        val parsed = KordPackageSerializer.deserializeScrapedSongs(writtenJson)
+        assertEquals(1, parsed.size)
+        assertEquals("High School in Jakarta", parsed[0].title)
+        assertEquals("NIKI", parsed[0].artist)
+        assertEquals(testScrapedSong.sourceUrl, parsed[0].sourceUrl)
+    }
 }

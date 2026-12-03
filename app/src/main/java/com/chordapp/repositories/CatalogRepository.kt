@@ -10,14 +10,16 @@ import kotlinx.coroutines.flow.asSharedFlow
 
 class CatalogRepository(
     private val daoProvider: () -> CatalogDao,
-    private val userCatalogRepoProvider: (() -> com.chordapp.usercatalog.UserCatalogRepository)? = null
+    private val userCatalogRepoProvider: (() -> com.chordapp.usercatalog.UserCatalogRepository)? = null,
+    private val searchIndexProvider: (() -> com.chordapp.catalog.CatalogSearchIndex?)? = null
 ) {
 
-    constructor(dao: CatalogDao) : this({ dao }, null)
-    constructor(dao: CatalogDao, userCatalogRepo: com.chordapp.usercatalog.UserCatalogRepository) : this({ dao }, { userCatalogRepo })
+    constructor(dao: CatalogDao) : this({ dao }, null, null)
+    constructor(dao: CatalogDao, userCatalogRepo: com.chordapp.usercatalog.UserCatalogRepository) : this({ dao }, { userCatalogRepo }, null)
 
     private val dao: CatalogDao get() = daoProvider()
     val userCatalogRepo: com.chordapp.usercatalog.UserCatalogRepository? get() = userCatalogRepoProvider?.invoke()
+    private val searchIndex: com.chordapp.catalog.CatalogSearchIndex? get() = searchIndexProvider?.invoke()
 
     val catalogUpdateFlow: SharedFlow<Long> get() = Companion.catalogUpdateFlow
 
@@ -29,24 +31,34 @@ class CatalogRepository(
         val trimmed = query.trim()
         if (trimmed.isBlank()) return emptyList()
 
-        val scrapedResults = userCatalogRepo?.searchScrapedSongs(trimmed, limit = 10)?.map {
-            CatalogSongGroup(
-                artistName = it.artist,
-                artistSlug = it.artistSlug,
-                title = it.title,
-                titleSlug = it.titleSlug,
-                versionCount = 1,
-                chordCount = it.chordCount
-            )
-        } ?: emptyList()
+        val scrapedRaw = userCatalogRepo?.searchScrapedSongs(trimmed, limit = 20) ?: emptyList()
+        val scrapedResults = scrapedRaw
+            .groupBy { "${it.artistSlug}/${it.titleSlug}" }
+            .values
+            .map { group ->
+                val first = group.first()
+                CatalogSongGroup(
+                    artistName = first.artist,
+                    artistSlug = first.artistSlug,
+                    title = first.title,
+                    titleSlug = first.titleSlug,
+                    versionCount = group.size,
+                    chordCount = group.minOf { it.chordCount }
+                )
+            }
 
-        val vars = com.chordapp.catalog.generateSearchVariants(trimmed)
-        val q1 = vars.getOrElse(0) { "" }
-        val q2 = vars.getOrElse(1) { "" }
-        val q3 = vars.getOrElse(2) { "" }
-        val q4 = vars.getOrElse(3) { "" }
-        val q5 = vars.getOrElse(4) { "" }
-        val officialResults = dao.searchSongsVariants(q1, q2, q3, q4, q5, limit = limit)
+        val index = searchIndex
+        val officialResults = if (index != null && index.isReady()) {
+            index.searchSongs(trimmed, limit = limit)
+        } else {
+            val vars = com.chordapp.catalog.generateSearchVariants(trimmed)
+            val q1 = vars.getOrElse(0) { "" }
+            val q2 = vars.getOrElse(1) { "" }
+            val q3 = vars.getOrElse(2) { "" }
+            val q4 = vars.getOrElse(3) { "" }
+            val q5 = vars.getOrElse(4) { "" }
+            dao.searchSongsVariants(q1, q2, q3, q4, q5, limit = limit)
+        }
 
         val seen = HashSet<String>()
         val combined = ArrayList<CatalogSongGroup>()
@@ -80,13 +92,18 @@ class CatalogRepository(
     suspend fun searchArtists(query: String, limit: Int = 5): List<CatalogArtistInfo> {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return emptyList()
-        val vars = com.chordapp.catalog.generateSearchVariants(trimmed)
-        val q1 = vars.getOrElse(0) { "" }
-        val q2 = vars.getOrElse(1) { "" }
-        val q3 = vars.getOrElse(2) { "" }
-        val q4 = vars.getOrElse(3) { "" }
-        val q5 = vars.getOrElse(4) { "" }
-        val official = dao.searchArtistsVariants(q1, q2, q3, q4, q5, limit = limit)
+        val index = searchIndex
+        val official = if (index != null && index.isReady()) {
+            index.searchArtists(trimmed, limit = limit)
+        } else {
+            val vars = com.chordapp.catalog.generateSearchVariants(trimmed)
+            val q1 = vars.getOrElse(0) { "" }
+            val q2 = vars.getOrElse(1) { "" }
+            val q3 = vars.getOrElse(2) { "" }
+            val q4 = vars.getOrElse(3) { "" }
+            val q5 = vars.getOrElse(4) { "" }
+            dao.searchArtistsVariants(q1, q2, q3, q4, q5, limit = limit)
+        }
         val scraped = userCatalogRepo?.searchArtists(trimmed, limit = limit) ?: emptyList()
         if (scraped.isEmpty()) return official
 
@@ -196,6 +213,10 @@ class CatalogRepository(
         return officialCount + scrapedCount
     }
 
+    suspend fun getOfficialUniqueArtistCount(): Int = dao.getUniqueArtistCount()
+
+    suspend fun getOfficialUniqueSongCount(): Int = dao.getUniqueSongCount()
+
     suspend fun getBySourceUrl(sourceUrl: String): CatalogSongEntity? {
         val userSong = userCatalogRepo?.getScrapedSongByUrl(sourceUrl)
         if (userSong != null) return userSong
@@ -216,7 +237,20 @@ class CatalogRepository(
 
     /** Pencocokan longgar (prefix) untuk chart: hiasan bisa ada di sisi katalog. */
     suspend fun getSongVersionsByPrefix(artistPrefix: String, titlePrefix: String): List<CatalogSongEntity> {
-        return dao.getSongVersionsByPrefix(artistPrefix, titlePrefix)
+        val userSongs = userCatalogRepo?.getSongVersionsByPrefix(artistPrefix, titlePrefix) ?: emptyList()
+        val officialVersions = dao.getSongVersionsByPrefix(artistPrefix, titlePrefix)
+        if (userSongs.isEmpty()) return officialVersions
+        val userUrls = userSongs.map { it.sourceUrl }.toSet()
+        return userSongs + officialVersions.filter { it.sourceUrl !in userUrls }
+    }
+
+    /** Pencocokan exact title_slug ber-index untuk fallback kolaborator lintas urutan. */
+    suspend fun getSongVersionsByTitleSlug(titleSlug: String): List<CatalogSongEntity> {
+        val userSongs = userCatalogRepo?.getScrapedSongsByTitleSlug(titleSlug) ?: emptyList()
+        val officialVersions = dao.getSongVersionsByTitleSlug(titleSlug)
+        if (userSongs.isEmpty()) return officialVersions
+        val userUrls = userSongs.map { it.sourceUrl }.toSet()
+        return userSongs + officialVersions.filter { it.sourceUrl !in userUrls }
     }
 
     /** Exact (trimmed, case-insensitive) lookup of one logical song by its displayed name. */
@@ -281,6 +315,7 @@ class CatalogRepository(
         if (versionIds.isNotEmpty()) {
             dao.deleteSongsByIds(versionIds)
         }
+        searchIndex?.invalidate()
         notifyCatalogUpdated()
     }
 

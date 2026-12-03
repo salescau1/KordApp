@@ -23,6 +23,12 @@ interface ScrapedSongDao {
     @Query("SELECT * FROM scraped_songs WHERE artist_slug = :artistSlug AND title_slug = :titleSlug")
     suspend fun getAllScrapedSongsBySlugs(artistSlug: String, titleSlug: String): List<ScrapedSongEntity>
 
+    @Query("SELECT * FROM scraped_songs WHERE artist_slug LIKE :artistPrefix || '%' AND title_slug LIKE :titlePrefix || '%'")
+    suspend fun getSongVersionsByPrefix(artistPrefix: String, titlePrefix: String): List<ScrapedSongEntity>
+
+    @Query("SELECT * FROM scraped_songs WHERE title_slug = :titleSlug")
+    suspend fun getByTitleSlug(titleSlug: String): List<ScrapedSongEntity>
+
     @Query("SELECT * FROM scraped_songs WHERE artist_slug = :artistSlug ORDER BY title COLLATE NOCASE ASC")
     suspend fun getSongsByArtist(artistSlug: String): List<ScrapedSongEntity>
 
@@ -69,8 +75,17 @@ interface ScrapedSongDao {
         SELECT * FROM scraped_songs 
         WHERE title LIKE '%' || :query || '%' 
            OR artist LIKE '%' || :query || '%' 
+           OR artist_slug LIKE '%' || :query || '%'
+           OR title_slug LIKE '%' || :query || '%'
            OR (artist || ' ' || title) LIKE '%' || :query || '%' 
            OR (title || ' ' || artist) LIKE '%' || :query || '%' 
+        ORDER BY
+            CASE
+                WHEN lower(title) = lower(:query) OR lower(artist) = lower(:query) THEN 1
+                WHEN lower(title) LIKE lower(:query) || '%' OR lower(artist) LIKE lower(:query) || '%' THEN 2
+                ELSE 3
+            END,
+            created_at DESC
         LIMIT :limit
     """)
     suspend fun search(query: String, limit: Int = 20): List<ScrapedSongEntity>

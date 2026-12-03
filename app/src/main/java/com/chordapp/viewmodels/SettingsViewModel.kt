@@ -63,13 +63,7 @@ class SettingsViewModel(
     fun exportScraped(onSuccess: (File) -> Unit, onError: (String) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val songs = userCatalogRepository.getAllScrapedSongsList()
-                if (songs.isEmpty()) {
-                    kotlinx.coroutines.withContext(Dispatchers.Main) {
-                        onError("Katalog Scraped kosong, tidak ada lagu untuk diekspor")
-                    }
-                    return@launch
-                }
+                val songs = loadScrapedSongsOrReportEmpty(onError) ?: return@launch
                 val file = com.chordapp.usercatalog.KordPackageSerializer.exportScrapedToFile(appContext, songs)
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                     onSuccess(file)
@@ -80,6 +74,38 @@ class SettingsViewModel(
                 }
             }
         }
+    }
+
+    fun exportScrapedToUri(uri: android.net.Uri, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val songs = loadScrapedSongsOrReportEmpty(onError) ?: return@launch
+                val json = com.chordapp.usercatalog.KordPackageSerializer.serializeScrapedSongs(songs)
+                val stream = appContext.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Tidak dapat menulis ke file yang dipilih")
+                stream.bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onSuccess()
+                }
+            } catch (e: Exception) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onError(e.localizedMessage ?: "Gagal menyimpan file .kord")
+                }
+            }
+        }
+    }
+
+    private suspend fun loadScrapedSongsOrReportEmpty(
+        onError: (String) -> Unit
+    ): List<com.chordapp.usercatalog.ScrapedSongEntity>? {
+        val songs = userCatalogRepository.getAllScrapedSongsList()
+        if (songs.isEmpty()) {
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                onError("Katalog Scraped kosong, tidak ada lagu untuk diekspor")
+            }
+            return null
+        }
+        return songs
     }
 
     fun importScrapedFromUri(uri: android.net.Uri, onResult: (Int, String?) -> Unit) {
@@ -181,8 +207,8 @@ class SettingsViewModel(
             val tierA = repository.getSongCountByTier("A")
             val tierB = repository.getSongCountByTier("B")
             val tierC = repository.getSongCountByTier("C")
-            val artists = repository.getUniqueArtistCount()
-            val songs = repository.getUniqueSongCount()
+            val artists = repository.getOfficialUniqueArtistCount()
+            val songs = repository.getOfficialUniqueSongCount()
             val catalogBytes = appContext.getDatabasePath("catalog.db").takeIf(File::exists)?.length() ?: 0L
             val appBytes = File(appContext.applicationInfo.sourceDir).length()
 

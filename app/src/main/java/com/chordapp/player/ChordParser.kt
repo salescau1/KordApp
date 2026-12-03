@@ -28,7 +28,7 @@ object ChordParser {
     private val validLetterOnlySuffixes = setOf("", "m", "maj", "min", "dim", "aug", "sus", "add")
 
     fun cleanChordSymbol(symbol: String): String {
-        var s = symbol.trim().trimStart('-', '–', '~', '(').trimEnd(')')
+        var s = symbol.trim().trim('"', '\'').trimStart('-', '–', '~', '(').trimEnd(')')
         while (s.isNotEmpty() && (s.last() == '.' || s.last() == '…' || s.last() == '~' || s.last() == '-')) {
             s = s.substring(0, s.length - 1).trim()
         }
@@ -87,20 +87,31 @@ object ChordParser {
     private val bracketGroupRegex = Regex("\\[([^\\[\\]\\r\\n]+)\\]")
 
     fun unescapeHtml(text: String): String {
+        if (!text.contains('&') && !text.contains('\u00A0')) return text
         return text
             .replace(Regex("&#0*39;"), "'")
-            .replace("&quot;", "\"")
-            .replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&apos;", "'")
+            .replace("&quot;", "\"", ignoreCase = true)
+            .replace("&lt;", "<", ignoreCase = true)
+            .replace("&gt;", ">", ignoreCase = true)
+            .replace("&apos;", "'", ignoreCase = true)
+            .replace("&amp;", "&", ignoreCase = true)
             .replace("&#x27;", "'", ignoreCase = true)
-            .replace("&rsquo;", "'")
-            .replace("&lsquo;", "'")
-            .replace("&ldquo;", "\"")
-            .replace("&rdquo;", "\"")
+            .replace("&rsquo;", "'", ignoreCase = true)
+            .replace("&lsquo;", "'", ignoreCase = true)
+            .replace("&ldquo;", "\"", ignoreCase = true)
+            .replace("&rdquo;", "\"", ignoreCase = true)
             .replace("&#x2F;", "/", ignoreCase = true)
-            .replace("&hellip;", "...")
+            .replace("&#0*47;".toRegex(), "/")
+            .replace("&hellip;", "...", ignoreCase = true)
+            .replace("&nbsp;", " ", ignoreCase = true)
+            .replace(Regex("&#0*160;"), " ")
+            .replace("&#xA0;", " ", ignoreCase = true)
+            .replace("&ensp;", " ", ignoreCase = true)
+            .replace("&emsp;", " ", ignoreCase = true)
+            .replace("&thinsp;", " ", ignoreCase = true)
+            .replace("&ndash;", "-", ignoreCase = true)
+            .replace("&mdash;", "-", ignoreCase = true)
+            .replace('\u00A0', ' ')
     }
 
     fun parse(content: String): ChordSheet {

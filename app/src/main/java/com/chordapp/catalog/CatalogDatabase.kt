@@ -55,6 +55,9 @@ abstract class CatalogDatabase : RoomDatabase() {
                     })
                     .build()
                 INSTANCE = instance
+                CatalogSearchIndex.getInstance(context).warmUpAsync {
+                    instance.openHelper.readableDatabase
+                }
                 instance
             }
         }
@@ -67,7 +70,11 @@ abstract class CatalogDatabase : RoomDatabase() {
         }
 
         fun notifyDatabaseReloaded(context: Context) {
-            getDatabase(context)
+            val db = getDatabase(context)
+            CatalogSearchIndex.getInstance(context).apply {
+                invalidate()
+                warmUpAsync { db.openHelper.readableDatabase }
+            }
             com.chordapp.repositories.CatalogRepository.notifyCatalogUpdated()
         }
 

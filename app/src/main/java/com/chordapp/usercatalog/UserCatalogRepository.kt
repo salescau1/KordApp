@@ -34,6 +34,14 @@ class UserCatalogRepository(
         return scrapedDao.getAllScrapedSongsBySlugs(artistSlug, titleSlug).map { it.toCatalogSongEntity() }
     }
 
+    suspend fun getSongVersionsByPrefix(artistPrefix: String, titlePrefix: String): List<CatalogSongEntity> {
+        return scrapedDao.getSongVersionsByPrefix(artistPrefix, titlePrefix).map { it.toCatalogSongEntity() }
+    }
+
+    suspend fun getScrapedSongsByTitleSlug(titleSlug: String): List<CatalogSongEntity> {
+        return scrapedDao.getByTitleSlug(titleSlug).map { it.toCatalogSongEntity() }
+    }
+
     suspend fun getSongsByArtist(artistSlug: String): List<CatalogSongEntity> {
         return scrapedDao.getSongsByArtist(artistSlug).map { it.toCatalogSongEntity() }
     }

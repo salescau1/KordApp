@@ -41,6 +41,9 @@ interface CatalogDao {
     @Query("SELECT * FROM songs WHERE artist_slug LIKE :artistPrefix || '%' AND title_slug LIKE :titlePrefix || '%' ORDER BY source ASC, version_name ASC")
     suspend fun getSongVersionsByPrefix(artistPrefix: String, titlePrefix: String): List<CatalogSongEntity>
 
+    @Query("SELECT * FROM songs WHERE title_slug = :titleSlug ORDER BY source ASC, version_name ASC")
+    suspend fun getSongVersionsByTitleSlug(titleSlug: String): List<CatalogSongEntity>
+
     @Query("""
         SELECT artist, artist_slug, title, title_slug, COUNT(*) as version_count, MIN(chord_count) as chord_count
         FROM songs
@@ -163,8 +166,11 @@ interface CatalogDao {
             CASE
                 WHEN lower(title) = lower(:q1) OR lower(title) = lower(:q2) OR lower(title) = lower(:q3) THEN 1
                 WHEN lower(title) LIKE lower(:q1) || '%' OR lower(title) LIKE lower(:q2) || '%' OR lower(title) LIKE lower(:q3) || '%' THEN 2
-                ELSE 3
+                WHEN lower(artist) = lower(:q1) OR lower(artist) = lower(:q2) THEN 3
+                ELSE 4
             END,
+            MAX(COALESCE(votes, 0)) DESC,
+            COUNT(*) DESC,
             title ASC
         LIMIT :limit
     """)

@@ -66,6 +66,7 @@ class ArtistDirectoryViewModelSortingTest {
         override suspend fun deleteBySourceUrl(sourceUrl: String): Int = 0
         override suspend fun getSongVersions(artistSlug: String, titleSlug: String): List<CatalogSongEntity> = emptyList()
         override suspend fun getSongVersionsByPrefix(artistPrefix: String, titlePrefix: String): List<CatalogSongEntity> = emptyList()
+        override suspend fun getSongVersionsByTitleSlug(titleSlug: String): List<CatalogSongEntity> = emptyList()
         override suspend fun getArtistSongs(artistSlug: String): List<CatalogSongGroup> = emptyList()
 
         override suspend fun getArtistSongsRaw(artistSlug: String): List<CatalogSongEntity> {

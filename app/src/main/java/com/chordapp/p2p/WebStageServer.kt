@@ -1474,18 +1474,25 @@ class WebStageServer(
       if (!text) return "";
       return text
         .replace(/&#0*39;/g, "'")
-        .replace(/&quot;/g, '"')
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&apos;/g, "'")
+        .replace(/&quot;/gi, '"')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&apos;/gi, "'")
+        .replace(/&amp;/gi, '&')
         .replace(/&#x27;/gi, "'")
-        .replace(/&rsquo;/g, "'")
-        .replace(/&lsquo;/g, "'")
-        .replace(/&ldquo;/g, '"')
-        .replace(/&rdquo;/g, '"')
+        .replace(/&rsquo;/gi, "'")
+        .replace(/&lsquo;/gi, "'")
+        .replace(/&ldquo;/gi, '"')
+        .replace(/&rdquo;/gi, '"')
         .replace(/&#x2F;/gi, '/')
-        .replace(/&hellip;/g, '...');
+        .replace(/&#0*47;/g, '/')
+        .replace(/&hellip;/gi, '...')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&#0*160;/g, ' ')
+        .replace(/&#xA0;/gi, ' ')
+        .replace(/&ensp;|&emsp;|&thinsp;/gi, ' ')
+        .replace(/&ndash;|&mdash;/gi, '-')
+        .replace(/\u00A0/g, ' ');
     }
 
     function isBarNotationLine(line, chordSpans) {

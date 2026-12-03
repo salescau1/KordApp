@@ -219,4 +219,40 @@ class ChordFingeringDbTest {
         // Gb minor is the same pitch as F# minor -> same stored shape.
         assertEquals(fSharpM, db.find("Gbm"))
     }
+
+    @Test
+    fun realAssetResolvesSusAliasesPowerChordsAndPlayableShapes() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val text = context.assets.open("chords_guitar.json").bufferedReader().use { it.readText() }
+        val realDb = ChordFingeringDb.fromJson(text)
+
+        // Csus -> sus4 at baseFret=1 (NOT shifted baseFret=6 shape!)
+        val csus = realDb.find("Csus")
+        assertNotNull("Csus must resolve via sus4 alias", csus)
+        assertEquals(1, csus!!.baseFret)
+        assertEquals(realDb.find("Csus4"), csus)
+
+        // Asus4 must prefer standard x02230 over internal-muted x00x30
+        val asus = realDb.find("Asus")
+        assertNotNull(asus)
+        assertEquals(listOf(-1, 0, 2, 2, 3, 0), asus!!.frets)
+
+        // Cmaj7 must include open x32000 as top choice
+        val cmaj7 = realDb.find("Cmaj7")
+        assertNotNull(cmaj7)
+        assertEquals(listOf(-1, 3, 2, 0, 0, 0), cmaj7!!.frets)
+
+        // Enriched chords & aliases: power chords, add4, 7add4, 9sus4, maj7#11, 6/9, mM7, enharmonics
+        val shouldExist = listOf(
+            "D5", "G5", "C5", "F#5", "Bb5",
+            "Badd4", "Cadd4", "Dadd4",
+            "F#7add4", "C7add4",
+            "Bb9sus4", "D9sus4",
+            "Cmaj7#11", "Fmaj7#11", "Gbmaj7#11",
+            "C6/9", "DmM7", "C+", "G7sus", "E#", "Cb"
+        )
+        for (sym in shouldExist) {
+            assertNotNull("Expected real asset to resolve '$sym'", realDb.find(sym))
+        }
+    }
 }

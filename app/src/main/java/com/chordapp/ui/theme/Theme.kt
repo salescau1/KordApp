@@ -40,11 +40,9 @@ fun ChordAppTheme(
 ) {
     val customColors = when (themeMode) {
         AppThemeMode.DARK -> DarkColors
-        AppThemeMode.LEATHER -> LeatherColors
         AppThemeMode.PAPER -> PaperColors
         AppThemeMode.BLACKBOARD -> BlackboardColors
         AppThemeMode.GREENBOARD -> GreenboardColors
-        AppThemeMode.CRIMSON_SHADOW -> CrimsonShadowColors
     }
     val isDark = customColors.isDark
     val colorScheme = if (isDark) createDarkColorScheme(customColors) else createLightColorScheme(customColors)

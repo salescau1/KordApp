@@ -2,17 +2,29 @@ package com.chordapp.ui.screens.artist
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.chordapp.catalog.CatalogSongEntity
 import com.chordapp.catalog.CatalogSongGroup
 import com.chordapp.ui.components.AppBackButton
@@ -21,10 +33,6 @@ import com.chordapp.ui.components.SourceBadge
 import com.chordapp.ui.theme.*
 import com.chordapp.viewmodels.ArtistDirectoryViewModel
 import com.chordapp.viewmodels.ArtistSongSortOrder
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,7 +62,13 @@ fun ArtistDirectoryScreen(
         TopAppBar(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(artistName, color = PrimaryText)
+                    Text(
+                        text = artistName,
+                        color = PrimaryText,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     region?.let { reg ->
                         Spacer(modifier = Modifier.width(8.dp))
                         RegionBadge(region = reg)
@@ -100,36 +114,67 @@ fun ArtistDirectoryScreen(
                 )
             }
 
-            // Local "Filter judul": narrows the already-loaded artist songs by title.
-            OutlinedTextField(
+            // Sleek Studio Pill Search Filter
+            BasicTextField(
                 value = filter,
                 onValueChange = { filter = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                placeholder = { Text(text = strings.filterSongs, color = MutedText) },
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
+                    .height(46.dp),
                 singleLine = true,
-                shape = RoundedCornerShape(8.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = CardSurface,
-                    unfocusedContainerColor = CardSurface,
-                    focusedBorderColor = Border,
-                    unfocusedBorderColor = Border,
-                    focusedTextColor = PrimaryText,
-                    unfocusedTextColor = PrimaryText,
-                    cursorColor = AccentGold
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = PrimaryText,
+                    fontSize = 14.5.sp
                 ),
-                trailingIcon = if (filter.isNotEmpty()) {
-                    {
-                        Text(
-                            text = "✕",
-                            color = PrimaryText,
-                            modifier = Modifier
-                                .padding(8.dp)
-                                .clickable { filter = "" }
+                cursorBrush = SolidColor(AccentGold),
+                decorationBox = { innerTextField ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(CardSurface, RoundedCornerShape(24.dp))
+                            .border(1.dp, Border, RoundedCornerShape(24.dp))
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = AccentGold,
+                            modifier = Modifier.size(19.dp)
                         )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (filter.isEmpty()) {
+                                Text(
+                                    text = strings.filterSongs,
+                                    color = MutedText,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            innerTextField()
+                        }
+                        if (filter.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .clickable { filter = "" },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Clear,
+                                    contentDescription = strings.clearSearch,
+                                    tint = MutedText,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
                     }
-                } else null
+                }
             )
 
             if (shownSongs.isEmpty()) {
@@ -146,15 +191,13 @@ fun ArtistDirectoryScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(
                         items = shownSongs,
                         key = { (group, _) -> group.titleSlug }
                     ) { (group, versions) ->
-                        // The whole song card is one tap target: it opens the version
-                        // picker for this song (source labels below are informational).
                         SongRow(
                             group = group,
                             versions = versions,
@@ -167,86 +210,104 @@ fun ArtistDirectoryScreen(
     }
 }
 
-/**
- * A single song entry in the artist directory.
- *
- * The entire card is one tap target: tapping anywhere on it (title or source labels)
- * opens [SongVersions] via [onSongClick] so the user can pick which version to play.
- * The source labels are informational only — deduplicated per source (UG / GT /
- * ChordTela), with no version-specific label. Version choice happens on SongVersions.
- */
 @Composable
 private fun SongRow(
     group: CatalogSongGroup,
     versions: List<CatalogSongEntity>,
     onSongClick: () -> Unit
 ) {
+    val cardShape = RoundedCornerShape(14.dp)
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(cardShape)
             .clickable { onSongClick() },
-        shape = RoundedCornerShape(12.dp),
+        shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = CardSurface),
         border = BorderStroke(1.dp, Border)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = group.title,
-                color = PrimaryText,
-                style = MaterialTheme.typography.bodyLarge
-            )
-            if (versions.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        versions.map { it.source }.distinct().forEach { source ->
-                            SourceBadge(source = source)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = group.title,
+                    color = PrimaryText,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (versions.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            versions.map { it.source }.distinct().forEach { source ->
+                                SourceBadge(source = source)
+                            }
                         }
-                    }
 
-                    val maxVotes = versions.maxOfOrNull { it.votes ?: 0 } ?: 0
-                    val maxRating = versions.maxOfOrNull { it.rating ?: 0f } ?: 0f
-                    if (maxVotes > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = RaisedSurface.copy(alpha = 0.85f),
-                            border = BorderStroke(1.dp, Border.copy(alpha = 0.6f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        val maxVotes = versions.maxOfOrNull { it.votes ?: 0 } ?: 0
+                        val maxRating = versions.maxOfOrNull { it.rating ?: 0f } ?: 0f
+                        if (maxVotes > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = RaisedSurface.copy(alpha = 0.85f),
+                                border = BorderStroke(1.dp, Border.copy(alpha = 0.6f))
                             ) {
-                                Text(
-                                    text = "★",
-                                    color = AccentGold,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = if (maxRating % 1f == 0f) maxRating.toInt().toString() else String.format(java.util.Locale.US, "%.1f", maxRating),
-                                    color = PrimaryText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "(${formatVoteCount(maxVotes)})",
-                                    color = MutedText,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "★",
+                                        color = AccentGold,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = if (maxRating % 1f == 0f) maxRating.toInt().toString() else String.format(java.util.Locale.US, "%.1f", maxRating),
+                                        color = PrimaryText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "(${formatVoteCount(maxVotes)})",
+                                        color = MutedText,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .background(Border.copy(alpha = 0.25f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "›",
+                    color = AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

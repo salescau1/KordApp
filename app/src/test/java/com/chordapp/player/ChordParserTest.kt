@@ -127,6 +127,16 @@ class ChordParserTest {
     }
 
     @Test
+    fun htmlEntitiesIncludingNbspAndNumericSpacesAreDecoded() {
+        val raw = "Hello&nbsp;world&#160;and&#xA0;you&amp;nbsp;too&ndash;now"
+        assertEquals("Hello world and you too-now", ChordParser.unescapeHtml(raw))
+
+        val parsed = ChordParser.parse("[Am]Hello&nbsp;world\n[C]You&nbsp;&amp;&nbsp;me")
+        val lyrics = parsed.lines.filterIsInstance<SheetLine.Lyric>().map { it.text }
+        assertEquals(listOf("Hello world", "You & me"), lyrics)
+    }
+
+    @Test
     fun barLineSegmentsTransposeChordsCleanly() {
         val line = ChordParser.parse("| [C] [G] | [Am]  | [Dm]  | [G]   |")
             .lines.single() as SheetLine.Chords

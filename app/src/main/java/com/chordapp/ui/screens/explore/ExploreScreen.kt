@@ -363,15 +363,16 @@ fun ExploreScreen(
             exit = fadeOut() + slideOutVertically { it },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
+            val editScrimColor = if (LocalChordAppColors.current.isDark) Color.Black else Background
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
                             0.0f to Color.Transparent,
-                            0.30f to Color.Black.copy(alpha = 0.45f),
-                            0.65f to Color.Black.copy(alpha = 0.80f),
-                            1.0f to Color.Black.copy(alpha = 0.95f)
+                            0.30f to editScrimColor.copy(alpha = 0.45f),
+                            0.65f to editScrimColor.copy(alpha = 0.80f),
+                            1.0f to editScrimColor.copy(alpha = 0.95f)
                         )
                     )
                     .padding(horizontal = 16.dp)

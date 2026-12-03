@@ -86,8 +86,10 @@ import com.chordapp.ui.theme.Background
 import com.chordapp.ui.theme.Border
 import com.chordapp.ui.theme.BrandGold
 import com.chordapp.ui.theme.CardSurface
+import com.chordapp.ui.theme.LocalChordAppColors
 import com.chordapp.ui.theme.MutedGold
 import com.chordapp.ui.theme.MutedText
+import com.chordapp.ui.theme.OnAccent
 import com.chordapp.ui.theme.PrimaryText
 import com.chordapp.viewmodels.ChartRowUi
 import com.chordapp.viewmodels.ChartState
@@ -231,7 +233,7 @@ fun HomeScreen(
                             }
                         },
                         enabled = pinEduInput.length == 4,
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentGold, contentColor = Color(0xFF0C0E12)),
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentGold, contentColor = OnAccent),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text(strings.saveAndLockLicenseBtn, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -285,7 +287,8 @@ private fun CompactHome(
             onDownloadSong = onDownloadSong
         )
 
-        // Frosted floating header at top: blur effect when list scrolls underneath
+        // Frosted floating header at top: adapts smoothly to dark and light themes
+        val headerScrimColor = if (LocalChordAppColors.current.isDark) Color.Black else Background
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -295,8 +298,8 @@ private fun CompactHome(
                 }
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.85f),
-                        0.60f to Color.Black.copy(alpha = 0.50f),
+                        0.0f to headerScrimColor.copy(alpha = 0.88f),
+                        0.60f to headerScrimColor.copy(alpha = 0.50f),
                         1.0f to Color.Transparent
                     )
                 )
@@ -323,10 +326,25 @@ private fun CompactHome(
                     )
                     Text(
                         text = "App",
-                        color = BrandGold,
+                        color = if (LocalChordAppColors.current.isDark) BrandGold else AccentGold,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .background(MutedGold, RoundedCornerShape(6.dp))
+                            .border(1.dp, AccentGold.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "2.1 BETA",
+                            color = AccentGold,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.5.sp
+                        )
+                    }
                 }
 
                 // Tuner chip button
@@ -334,9 +352,9 @@ private fun CompactHome(
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .background(CardSurface)
-                        .border(1.dp, Border, RoundedCornerShape(20.dp))
+                        .border(1.dp, AccentGold.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
                         .clickable { onTunerClick() }
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -516,10 +534,25 @@ private fun HomeHeader(
                 )
                 Text(
                     text = "App",
-                    color = BrandGold,
+                    color = if (LocalChordAppColors.current.isDark) BrandGold else AccentGold,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .background(MutedGold, RoundedCornerShape(6.dp))
+                        .border(1.dp, AccentGold.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "2.1 BETA",
+                        color = AccentGold,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.5.sp
+                    )
+                }
             }
 
             // Tuner button
@@ -944,7 +977,21 @@ private fun ChartBody(
                     contentPadding = contentPadding,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(items) { item ->
+                    items(
+                        items = items,
+                        key = { item ->
+                            when (item) {
+                                is RowItem -> "chart_${item.row.rank}"
+                                AdItem -> "chart_ad_slot"
+                            }
+                        },
+                        contentType = { item ->
+                            when (item) {
+                                is RowItem -> 0
+                                AdItem -> 1
+                            }
+                        }
+                    ) { item ->
                         when (item) {
                             is RowItem -> ChartRow(
                                 row = item.row,
@@ -982,6 +1029,8 @@ private fun NativeAdSlot(adContent: (@Composable () -> Unit)? = null) {
  * available". Right: play affordance. The whole card opens the version picker only
  * when the song exists locally.
  */
+private val ChartRowShape = RoundedCornerShape(12.dp)
+
 @Composable
 private fun ChartRow(
     row: ChartRowUi,
@@ -990,13 +1039,22 @@ private fun ChartRow(
     onDownloadSong: (ChartRowUi) -> Unit
 ) {
     val strings = com.chordapp.localization.LocalAppStrings.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = ChartRowShape
 
     val canOpen = row.available && row.artistSlug != null && row.titleSlug != null
+
+    val isTopThree = row.rank <= 3
+    val cardBorderColor = when (row.rank) {
+        1 -> AccentGold.copy(alpha = 0.50f)
+        2 -> Color(0xFFB8C4D0).copy(alpha = 0.40f)
+        3 -> Color(0xFFD48B45).copy(alpha = 0.40f)
+        else -> Border
+    }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape)
             .clickable {
                 if (canOpen) {
                     onSongClick(row.artistSlug!!, row.titleSlug!!)
@@ -1006,26 +1064,49 @@ private fun ChartRow(
             },
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = CardSurface),
-        border = BorderStroke(1.dp, Border)
+        border = BorderStroke(if (isTopThree) 1.2.dp else 1.dp, cardBorderColor)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = row.rank.toString(),
-                color = if (row.rank <= 3) AccentGold else MutedText,
-                style = if (row.rank <= 3) {
-                    MaterialTheme.typography.titleLarge
-                } else {
-                    MaterialTheme.typography.titleMedium
-                },
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(34.dp)
-            )
+            val isDark = LocalChordAppColors.current.isDark
+            val rankBg = when (row.rank) {
+                1 -> AccentGold.copy(alpha = 0.18f)
+                2 -> if (isDark) Color(0xFFB8C4D0).copy(alpha = 0.16f) else Color(0xFF475569).copy(alpha = 0.14f)
+                3 -> if (isDark) Color(0xFFD48B45).copy(alpha = 0.16f) else Color(0xFF9A4E12).copy(alpha = 0.14f)
+                else -> Border.copy(alpha = 0.28f)
+            }
+            val rankBorder = when (row.rank) {
+                1 -> AccentGold
+                2 -> if (isDark) Color(0xFFC8D2DC) else Color(0xFF64748B)
+                3 -> if (isDark) Color(0xFFD48B45) else Color(0xFF9A4E12)
+                else -> Border.copy(alpha = 0.6f)
+            }
+            val rankTextColor = when (row.rank) {
+                1 -> AccentGold
+                2 -> if (isDark) Color(0xFFE2E8F0) else Color(0xFF334155)
+                3 -> if (isDark) Color(0xFFE59A54) else Color(0xFF8C3D04)
+                else -> MutedText
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .background(rankBg, RoundedCornerShape(10.dp))
+                    .border(1.dp, rankBorder, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = row.rank.toString(),
+                    color = rankTextColor,
+                    fontSize = if (row.rank <= 3) 15.sp else 13.5.sp,
+                    fontWeight = if (row.rank <= 3) FontWeight.ExtraBold else FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            }
             Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {

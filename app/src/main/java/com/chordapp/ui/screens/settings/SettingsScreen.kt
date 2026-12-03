@@ -94,11 +94,28 @@ fun SettingsScreen(
         }
     }
 
+    val saveKordLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/x-kord")
+    ) { uri ->
+        uri?.let {
+            viewModel.exportScrapedToUri(
+                uri = it,
+                onSuccess = {
+                    Toast.makeText(context, "File .kord berhasil disimpan", Toast.LENGTH_SHORT).show()
+                },
+                onError = { msg ->
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
+    }
+
     var showTransferDialog by remember { mutableStateOf(false) }
     var isTransferring by remember { mutableStateOf(false) }
     var isKeyRevealed by remember { mutableStateOf(false) }
     var deleteTierTarget by remember { mutableStateOf<String?>(null) }
     var showClearScrapedDialog by remember { mutableStateOf(false) }
+    var showExportScrapedDialog by remember { mutableStateOf(false) }
 
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<com.chordapp.repositories.AppUpdateInfo?>(null) }
@@ -854,7 +871,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val isTierAInstalled = stats.tierASongs > 0 || (stats.songs > 0 && stats.tierBSongs == 0 && stats.tierCSongs == 0)
+                            val isTierAInstalled = stats.tierASongs > 0
                             val isTierBInstalled = stats.tierBSongs > 0
                             val isTierCInstalled = stats.tierCSongs > 0
 
@@ -1075,29 +1092,15 @@ fun SettingsScreen(
                                     Toast.makeText(context, "Sync P2P (Scraped)", Toast.LENGTH_SHORT).show()
                                 },
                                 UserCatalogActionItem(Icons.Default.FileUpload, "Export", PrimaryText) {
-                                    viewModel.exportScraped(
-                                        onSuccess = { file ->
-                                            try {
-                                                val uri = FileProvider.getUriForFile(
-                                                    context,
-                                                    "${context.packageName}.fileprovider",
-                                                    file
-                                                )
-                                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                                    type = "application/octet-stream"
-                                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                                    putExtra(Intent.EXTRA_SUBJECT, file.name)
-                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                }
-                                                context.startActivity(Intent.createChooser(intent, "Bagikan file .kord"))
-                                            } catch (e: Exception) {
-                                                Toast.makeText(context, "Gagal membagikan: ${e.message}", Toast.LENGTH_SHORT).show()
-                                            }
-                                        },
-                                        onError = { msg ->
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                        }
-                                    )
+                                    if (scrapedCount > 0) {
+                                        showExportScrapedDialog = true
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Katalog Scraped kosong, tidak ada lagu untuk diekspor",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 },
                                 UserCatalogActionItem(Icons.Default.FileDownload, "Import", PrimaryText) {
                                     importKordLauncher.launch(arrayOf("*/*"))
@@ -1928,6 +1931,109 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { deleteTierTarget = null }) {
+                    Text(strings.cancel, color = MutedText)
+                }
+            },
+            containerColor = CardSurface
+        )
+    }
+
+    // Dialog Pilih Metode Export Katalog Scraped (Simpan ke File / Bagikan)
+    if (showExportScrapedDialog) {
+        AlertDialog(
+            onDismissRequest = { showExportScrapedDialog = false },
+            title = {
+                Text(
+                    text = "Export Katalog Scraped",
+                    color = PrimaryText,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Pilih cara mengekspor $scrapedCount lagu dalam format .kord:",
+                        color = MutedText,
+                        fontSize = 13.5.sp
+                    )
+                    Button(
+                        onClick = {
+                            showExportScrapedDialog = false
+                            saveKordLauncher.launch(
+                                com.chordapp.usercatalog.KordPackageSerializer.defaultExportFileName()
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentGold)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FileDownload,
+                            contentDescription = null,
+                            tint = Color(0xFF0C0E12),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Simpan ke File (Perangkat)",
+                            color = Color(0xFF0C0E12),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showExportScrapedDialog = false
+                            viewModel.exportScraped(
+                                onSuccess = { file ->
+                                    try {
+                                        val uri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            file
+                                        )
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "*/*"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_SUBJECT, file.name)
+                                            putExtra(Intent.EXTRA_TITLE, file.name)
+                                            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        val chooser = Intent.createChooser(intent, "Bagikan file .kord").apply {
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(chooser)
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "Gagal membagikan: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                onError = { msg ->
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Border)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = null,
+                            tint = PrimaryText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Bagikan ke Aplikasi",
+                            color = PrimaryText,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showExportScrapedDialog = false }) {
                     Text(strings.cancel, color = MutedText)
                 }
             },
@@ -2814,15 +2920,18 @@ private fun DockedThemeCard(
             )
         }
 
-        // Dark Scrim: active is clear/subtle, inactive is heavily dimmed
+        // Scrim: Paper active uses a soft warm parchment veil with dark ink; dark themes use dark scrim + white text
+        val isPaperCard = card.mode == AppThemeMode.PAPER
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    if (isActive)
-                        Color.Black.copy(alpha = 0.22f)
-                    else
-                        Color.Black.copy(alpha = 0.65f)
+                    when {
+                        isPaperCard && isActive -> Color(0xFFF6F0E4).copy(alpha = 0.45f)
+                        isPaperCard -> Color(0xFF1E1812).copy(alpha = 0.48f)
+                        isActive -> Color.Black.copy(alpha = 0.22f)
+                        else -> Color.Black.copy(alpha = 0.65f)
+                    }
                 )
         )
 
@@ -2831,7 +2940,11 @@ private fun DockedThemeCard(
             text = card.name.uppercase(),
             fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
             fontSize = if (isActive) 12.5.sp else 11.sp,
-            color = if (isActive) Color.White else Color.White.copy(alpha = 0.50f),
+            color = when {
+                isPaperCard && isActive -> card.textColor
+                isActive -> Color.White
+                else -> Color.White.copy(alpha = 0.55f)
+            },
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -2867,31 +2980,13 @@ private fun InfiniteThemeSlider(
                 textColor = Color(0xFFF1F5F9)
             ),
             ThemeSliderCard(
-                mode = AppThemeMode.LEATHER,
-                name = "Leather",
-                themeType = "Vintage Leather",
-                drawableRes = com.chordapp.R.drawable.texture_leather,
-                fallbackBg = Color(0xFF1B130E),
-                fallbackBorder = Color(0xFF4A3528),
-                textColor = Color(0xFFFDF8F2)
-            ),
-            ThemeSliderCard(
                 mode = AppThemeMode.PAPER,
                 name = "Paper",
                 themeType = "Vintage Paper",
                 drawableRes = com.chordapp.R.drawable.texture_paper,
-                fallbackBg = Color(0xFFF2EBD9),
-                fallbackBorder = Color(0xFFD6C8AE),
-                textColor = Color(0xFF221C14)
-            ),
-            ThemeSliderCard(
-                mode = AppThemeMode.CRIMSON_SHADOW,
-                name = "Crimson Shadow",
-                themeType = "Blood Moon",
-                drawableRes = com.chordapp.R.drawable.texture_crimson_shadow,
-                fallbackBg = Color(0xFF120D12),
-                fallbackBorder = Color(0xFF4A1E27),
-                textColor = Color(0xFFF4E9DC)
+                fallbackBg = Color(0xFFF6F0E4),
+                fallbackBorder = Color(0xFFD5C6AE),
+                textColor = Color(0xFF1E1812)
             ),
             ThemeSliderCard(
                 mode = AppThemeMode.DARK,

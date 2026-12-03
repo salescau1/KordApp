@@ -224,15 +224,16 @@ fun AppNavigation() {
                     exit = fadeOut() + slideOutVertically { it },
                     modifier = Modifier.align(Alignment.BottomCenter)
                 ) {
+                    val navScrimColor = if (LocalChordAppColors.current.isDark) Color.Black else Background
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
                                     0.0f to Color.Transparent,
-                                    0.30f to Color.Black.copy(alpha = 0.45f),
-                                    0.65f to Color.Black.copy(alpha = 0.80f),
-                                    1.0f to Color.Black.copy(alpha = 0.95f)
+                                    0.30f to navScrimColor.copy(alpha = 0.45f),
+                                    0.65f to navScrimColor.copy(alpha = 0.80f),
+                                    1.0f to navScrimColor.copy(alpha = 0.95f)
                                 )
                             )
                             .navigationBarsPadding()
@@ -258,10 +259,15 @@ private fun PrimaryBottomBar(
     val strings = com.chordapp.localization.LocalAppStrings.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(32.dp),
-        color = CardSurface.copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, Border.copy(alpha = 0.8f)),
-        shadowElevation = 16.dp
+        shape = RoundedCornerShape(30.dp),
+        color = CardSurface.copy(alpha = 0.94f),
+        border = BorderStroke(
+            1.dp,
+            Brush.verticalGradient(
+                listOf(AccentGold.copy(alpha = 0.35f), Border.copy(alpha = 0.85f))
+            )
+        ),
+        shadowElevation = 6.dp
     ) {
         NavigationBar(
             containerColor = Color.Transparent,
@@ -269,15 +275,21 @@ private fun PrimaryBottomBar(
             modifier = Modifier.height(64.dp)
         ) {
             primaryScreens.forEach { screen ->
+                val isSelected = currentDestination.isSelected(screen)
                 NavigationBarItem(
                     icon = { Icon(screen.primaryNavIcon(), contentDescription = screen.title(strings)) },
-                    label = { Text(screen.title(strings)) },
-                    selected = currentDestination.isSelected(screen),
+                    label = {
+                        Text(
+                            text = screen.title(strings),
+                            fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium
+                        )
+                    },
+                    selected = isSelected,
                     onClick = { onSelect(screen) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = AccentGold,
                         selectedTextColor = AccentGold,
-                        indicatorColor = Color.Transparent,
+                        indicatorColor = AccentGold.copy(alpha = 0.15f),
                         unselectedIconColor = MutedText,
                         unselectedTextColor = MutedText
                     )

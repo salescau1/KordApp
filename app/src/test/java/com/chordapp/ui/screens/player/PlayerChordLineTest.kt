@@ -45,9 +45,19 @@ class PlayerChordLineTest {
 
     @Test
     fun autoScrollDeltaUsesElapsedFrameTimeAndLatestSpeed() {
+        assertEquals(3f, autoScrollDeltaPx(500_000_000L, 0.25f, 24f), 0.001f)
         assertEquals(24f, autoScrollDeltaPx(500_000_000L, 2f, 24f), 0.001f)
         assertEquals(48f, autoScrollDeltaPx(500_000_000L, 4f, 24f), 0.001f)
         assertEquals(0f, autoScrollDeltaPx(500_000_000L, 0f, 24f), 0f)
+    }
+
+    @Test
+    fun speedLabelFormatsQuarterAndIntegerCadencesCleanly() {
+        assertEquals("0.25×", speedLabel(0.25f))
+        assertEquals("0.5×", speedLabel(0.5f))
+        assertEquals("1×", speedLabel(1f))
+        assertEquals("1.25×", speedLabel(1.25f))
+        assertEquals("4×", speedLabel(4f))
     }
 
     @Test

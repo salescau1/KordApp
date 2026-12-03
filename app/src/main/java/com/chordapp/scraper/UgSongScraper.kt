@@ -578,20 +578,6 @@ object UgSongScraper {
         return hashBytes.joinToString("") { "%02x".format(it) }
     }
 
-    internal fun unescapeHtml(text: String): String {
-        return text
-            .replace(Regex("&#0*39;"), "'")
-            .replace("&quot;", "\"")
-            .replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&apos;", "'")
-            .replace("&#x27;", "'", ignoreCase = true)
-            .replace("&rsquo;", "'")
-            .replace("&lsquo;", "'")
-            .replace("&ldquo;", "\"")
-            .replace("&rdquo;", "\"")
-            .replace("&#x2F;", "/", ignoreCase = true)
-            .replace("&hellip;", "...")
-    }
+    internal fun unescapeHtml(text: String): String =
+        com.chordapp.player.ChordParser.unescapeHtml(text)
 }

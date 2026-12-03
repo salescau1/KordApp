@@ -7,11 +7,9 @@ import androidx.compose.ui.graphics.Color
 
 enum class ThemeTextureType {
     NONE,
-    LEATHER,
     PARCHMENT,
     CHALKBOARD,
-    GREENBOARD,
-    CRIMSON_SHADOW
+    GREENBOARD
 }
 
 // Brand signature colors - NEVER change across themes
@@ -48,32 +46,17 @@ val DarkColors = ChordAppColors(
     textureType = ThemeTextureType.NONE
 )
 
-val LeatherColors = ChordAppColors(
-    background = Color(0xFF1B130E),
-    cardSurface = Color(0xFF261B14),
-    raisedSurface = Color(0xFF33241B),
-    border = Color(0xFF4A3528),
-    accentGold = Color(0xFFE5A93C),
-    mutedGold = Color(0xFF352014),
-    primaryText = Color(0xFFFDF8F2),
-    mutedText = Color(0xFFA89485),
-    activeHeart = Color(0xFFFF5252),
-    chordText = UnifiedChordGold,
-    isDark = true,
-    textureType = ThemeTextureType.LEATHER
-)
-
 val PaperColors = ChordAppColors(
-    background = Color(0xFFF2EBD9),
-    cardSurface = Color(0xFFFAF6EB),
-    raisedSurface = Color(0xFFE5DCC6),
-    border = Color(0xFFD6C8AE),
-    accentGold = Color(0xFF9A4E08),
-    mutedGold = Color(0xFFF5E4C3),
-    primaryText = Color(0xFF221C14),
-    mutedText = Color(0xFF6B5E4F),
-    activeHeart = Color(0xFFC0392B),
-    chordText = UnifiedChordGold,
+    background = Color(0xFFF6F0E4),
+    cardSurface = Color(0xFFFFFDF8),
+    raisedSurface = Color(0xFFEBE2D0),
+    border = Color(0xFFD5C6AE),
+    accentGold = Color(0xFF964204),
+    mutedGold = Color(0xFFF0E3C7),
+    primaryText = Color(0xFF1E1812),
+    mutedText = Color(0xFF5E5142),
+    activeHeart = Color(0xFFC83228),
+    chordText = Color(0xFF961F17),
     isDark = false,
     textureType = ThemeTextureType.PARCHMENT
 )
@@ -106,21 +89,6 @@ val GreenboardColors = ChordAppColors(
     chordText = UnifiedChordGold,
     isDark = true,
     textureType = ThemeTextureType.GREENBOARD
-)
-
-val CrimsonShadowColors = ChordAppColors(
-    background = Color(0xFF120D12),
-    cardSurface = Color(0xFF1E141C),
-    raisedSurface = Color(0xFF281B26),
-    border = Color(0xFF4A1E27),
-    accentGold = Color(0xFFC72428), // Blood Moon Crimson
-    mutedGold = Color(0xFF331218),
-    primaryText = Color(0xFFF4E9DC), // Porcelain Mask Ivory
-    mutedText = Color(0xFF9E8A86), // Muted Burlap
-    activeHeart = Color(0xFFE63946),
-    chordText = UnifiedChordGold,
-    isDark = true,
-    textureType = ThemeTextureType.CRIMSON_SHADOW
 )
 
 val LocalChordAppColors = staticCompositionLocalOf { DarkColors }
@@ -179,6 +147,11 @@ val TextureType: ThemeTextureType
     @Composable
     @ReadOnlyComposable
     get() = LocalChordAppColors.current.textureType
+
+val OnAccent: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = if (LocalChordAppColors.current.isDark) Color(0xFF0C0E12) else Color.White
 
 // Badges
 val UgText = Color(0xFFF59E0B)

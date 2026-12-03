@@ -19,9 +19,11 @@ import java.io.File
 class ViewModelFactory(private val context: Context) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         val userCatalogRepo = com.chordapp.usercatalog.UserCatalogRepository(context)
+        val searchIndex = com.chordapp.catalog.CatalogSearchIndex.getInstance(context)
         val repository = CatalogRepository(
             daoProvider = { CatalogDatabase.getDatabase(context).catalogDao() },
-            userCatalogRepoProvider = { userCatalogRepo }
+            userCatalogRepoProvider = { userCatalogRepo },
+            searchIndexProvider = { searchIndex }
         )
         val chartRepository = ChartRepositoryImpl(
             remote = HttpChartRemoteSource(),

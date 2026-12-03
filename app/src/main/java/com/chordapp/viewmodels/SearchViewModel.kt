@@ -9,12 +9,16 @@ import com.chordapp.repositories.CatalogRepository
 import com.chordapp.scraper.CiSongScraper
 import com.chordapp.scraper.GtSongScraper
 import com.chordapp.scraper.UgSongScraper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class SearchSource {
     LOCAL,
@@ -69,18 +73,45 @@ class SearchViewModel(private val repository: CatalogRepository) : ViewModel() {
 
     private var searchJob: Job? = null
 
+    private val localSearchCache = object : LinkedHashMap<String, Pair<List<CatalogArtistInfo>, List<CatalogSongGroup>>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<List<CatalogArtistInfo>, List<CatalogSongGroup>>>?): Boolean {
+            return size > 30
+        }
+    }
+
     init {
         viewModelScope.launch {
             repository.catalogUpdateFlow.collect {
+                synchronized(localSearchCache) { localSearchCache.clear() }
                 val trimmed = _query.value.trim()
                 if (trimmed.isNotBlank() && _selectedSource.value == SearchSource.LOCAL) {
                     searchJob?.cancel()
                     _isSearching.value = false
-                    _artistResults.value = repository.searchArtists(trimmed, limit = 5)
-                    _songResults.value = repository.searchSongs(trimmed, limit = 50)
+                    runLocalSearch(trimmed)
                 }
             }
         }
+    }
+
+    private suspend fun runLocalSearch(trimmed: String) {
+        val cacheKey = trimmed.lowercase()
+        val cached = synchronized(localSearchCache) { localSearchCache[cacheKey] }
+        if (cached != null) {
+            _artistResults.value = cached.first
+            _songResults.value = cached.second
+            return
+        }
+
+        val (artists, songs) = coroutineScope {
+            val artistsDeferred = async(Dispatchers.IO) { repository.searchArtists(trimmed, limit = 5) }
+            val songsDeferred = async(Dispatchers.IO) { repository.searchSongs(trimmed, limit = 50) }
+            artistsDeferred.await() to songsDeferred.await()
+        }
+        synchronized(localSearchCache) {
+            localSearchCache[cacheKey] = artists to songs
+        }
+        _artistResults.value = artists
+        _songResults.value = songs
     }
 
     fun setSource(source: SearchSource) {
@@ -111,32 +142,46 @@ class SearchViewModel(private val repository: CatalogRepository) : ViewModel() {
         }
 
         searchJob = viewModelScope.launch {
-            _isSearching.value = true
-            when (_selectedSource.value) {
-                SearchSource.LOCAL -> {
-                    delay(250) // debounce
-                    _artistResults.value = repository.searchArtists(trimmed, limit = 5)
-                    _songResults.value = repository.searchSongs(trimmed, limit = 50)
-                }
-                SearchSource.GT -> {
-                    delay(400) // debounce online GT
-                    _gtVersionResults.value = GtSongScraper.searchSongVersions(trimmed)
-                }
-                SearchSource.UG -> {
-                    delay(400) // debounce online UG
-                    _ugCurrentPage.value = 1
-                    _ugTotalPages.value = 1
-                    val paged = UgSongScraper.searchSongVersionsPaged(trimmed, page = 1)
-                    _ugVersionResults.value = paged.items
-                    _ugCurrentPage.value = paged.currentPage
-                    _ugTotalPages.value = paged.totalPages
-                }
-                SearchSource.CI -> {
-                    delay(400) // debounce online CI
-                    _ciVersionResults.value = CiSongScraper.searchSongVersions(trimmed)
+            if (_selectedSource.value == SearchSource.LOCAL) {
+                val cached = synchronized(localSearchCache) { localSearchCache[trimmed.lowercase()] }
+                if (cached != null) {
+                    _artistResults.value = cached.first
+                    _songResults.value = cached.second
+                    _isSearching.value = false
+                    return@launch
                 }
             }
-            _isSearching.value = false
+
+            _isSearching.value = true
+            try {
+                when (_selectedSource.value) {
+                    SearchSource.LOCAL -> {
+                        delay(120) // responsive debounce for fast local FTS4 index
+                        runLocalSearch(trimmed)
+                    }
+                    SearchSource.GT -> {
+                        delay(400) // debounce online GT
+                        _gtVersionResults.value = GtSongScraper.searchSongVersions(trimmed)
+                    }
+                    SearchSource.UG -> {
+                        delay(400) // debounce online UG
+                        _ugCurrentPage.value = 1
+                        _ugTotalPages.value = 1
+                        val paged = UgSongScraper.searchSongVersionsPaged(trimmed, page = 1)
+                        _ugVersionResults.value = paged.items
+                        _ugCurrentPage.value = paged.currentPage
+                        _ugTotalPages.value = paged.totalPages
+                    }
+                    SearchSource.CI -> {
+                        delay(400) // debounce online CI
+                        _ciVersionResults.value = CiSongScraper.searchSongVersions(trimmed)
+                    }
+                }
+            } catch (_: Exception) {
+                // Keep UI responsive and clear loading indicator if search fails
+            } finally {
+                _isSearching.value = false
+            }
         }
     }
 

@@ -1,23 +1,29 @@
 package com.chordapp.ui.screens.versions
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.chordapp.catalog.CatalogSongEntity
 import com.chordapp.ui.components.AppBackButton
 import com.chordapp.ui.components.sourceLabel
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import com.chordapp.ui.theme.*
 import com.chordapp.viewmodels.SongVersionsViewModel
 
@@ -44,7 +50,6 @@ fun SongVersionsScreen(
     LaunchedEffect(navigateToPlayer) {
         navigateToPlayer?.let { sourceUrl ->
             viewModel.clearNavigation()
-            // Hash it to safely pass in route argument if needed, though route argument handles hashing locally in graph
             onNavigateToPlayer(sourceUrl)
         }
     }
@@ -56,7 +61,6 @@ fun SongVersionsScreen(
         return
     }
 
-    // If versions is empty, might be an error. If 1, it navigated away.
     if (versions.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize().background(Background), contentAlignment = Alignment.Center) {
             Text(strings.noVersionsFound, color = PrimaryText)
@@ -77,23 +81,81 @@ fun SongVersionsScreen(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Background)
         )
 
-        // Header
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(text = firstVersion.title, color = PrimaryText, style = MaterialTheme.typography.headlineMedium)
-            Text(text = firstVersion.artist, color = MutedText, style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(8.dp))
+        // Hero Song Header
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = firstVersion.title,
+                color = PrimaryText,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = firstVersion.artist,
+                color = MutedText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Top level stats based on first/best version
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(text = strings.versionsCount(versions.size), color = AccentGold, style = MaterialTheme.typography.bodySmall)
-                firstVersion.keyBase?.let {
-                    Text(text = strings.keyLabel(it), color = MutedText, style = MaterialTheme.typography.bodySmall)
+            // Studio Metadata Pills
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .background(MutedGold, RoundedCornerShape(8.dp))
+                        .border(1.dp, AccentGold.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = strings.versionsCount(versions.size),
+                        color = AccentGold,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
-                Text(text = strings.chordsCount(firstVersion.chordCount), color = MutedText, style = MaterialTheme.typography.bodySmall)
+                firstVersion.keyBase?.let {
+                    Box(
+                        modifier = Modifier
+                            .background(CardSurface, RoundedCornerShape(8.dp))
+                            .border(1.dp, Border, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = strings.keyLabel(it),
+                            color = PrimaryText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .background(CardSurface, RoundedCornerShape(8.dp))
+                        .border(1.dp, Border, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = strings.chordsCount(firstVersion.chordCount),
+                        color = MutedText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
 
-        // Filters
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Studio Filter Pills
         val filterOptions = listOf(
             "All Sources" to strings.allSources,
             "UG" to "UG",
@@ -107,44 +169,46 @@ fun SongVersionsScreen(
             id to count
         }
 
-        ScrollableTabRow(
-            selectedTabIndex = filterOptions.indexOfFirst { it.first == sourceFilter }.coerceAtLeast(0),
-            containerColor = CardSurface,
-            contentColor = PrimaryText,
-            edgePadding = 16.dp,
-            indicator = { /* No default indicator */ },
-            divider = { }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             filterOptions.forEach { (id, label) ->
                 val count = counts[id] ?: 0
                 val isSelected = sourceFilter == id
+                val pillShape = RoundedCornerShape(20.dp)
 
-                val bg = if (isSelected) AccentGold else Color.Transparent
-                val tc = if (isSelected) Background else (if (count > 0) PrimaryText else MutedText)
-
-                Tab(
-                    selected = isSelected,
-                    onClick = { viewModel.setSourceFilter(id) },
-                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                Box(
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(if (isSelected) MutedGold else CardSurface, pillShape)
+                        .border(1.dp, if (isSelected) AccentGold else Border, pillShape)
+                        .clickable { viewModel.setSourceFilter(id) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .background(bg, RoundedCornerShape(16.dp))
-                            .border(1.dp, if (isSelected) AccentGold else Border, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Text(text = "$label ($count)", color = tc, style = MaterialTheme.typography.labelMedium)
-                    }
+                    Text(
+                        text = "$label ($count)",
+                        color = if (isSelected) AccentGold else (if (count > 0) PrimaryText else MutedText),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                    )
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(4.dp))
 
         // List of versions
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             itemsIndexed(filteredVersions) { index, version ->
                 VersionCard(
@@ -152,7 +216,6 @@ fun SongVersionsScreen(
                     rankInSong = index + 1,
                     onClick = { onNavigateToPlayer(version.sourceUrl) }
                 )
-                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
@@ -165,79 +228,136 @@ fun VersionCard(
     onClick: () -> Unit
 ) {
     val strings = com.chordapp.localization.LocalAppStrings.current
-    val bg = CardSurface
-    val borderColor = Border
+    val cardShape = RoundedCornerShape(14.dp)
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
-            .border(1.dp, borderColor, RoundedCornerShape(8.dp)),
-        colors = CardDefaults.cardColors(containerColor = bg),
-        shape = RoundedCornerShape(8.dp)
+            .clip(cardShape)
+            .clickable { onClick() },
+        colors = CardDefaults.cardColors(containerColor = CardSurface),
+        shape = cardShape,
+        border = BorderStroke(1.dp, Border)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val normSource = sourceLabel(version.source)
-                    val sourceBg = when(normSource) {
-                        "UG" -> UgBg
-                        "GT" -> GtBg
-                        "CT" -> CtBg
-                        "CI" -> CiBg
-                        else -> CardSurface
-                    }
-                    val sourceTc = when(normSource) {
-                        "UG" -> UgText
-                        "GT" -> GtText
-                        "CT" -> CtText
-                        "CI" -> CiText
-                        else -> PrimaryText
-                    }
-                    Box(
-                        modifier = Modifier
-                            .background(sourceBg, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(normSource, color = sourceTc, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val normSource = sourceLabel(version.source)
+                        val sourceBg = when (normSource) {
+                            "UG" -> UgBg
+                            "GT" -> GtBg
+                            "CT" -> CtBg
+                            "CI" -> CiBg
+                            else -> CardSurface
+                        }
+                        val sourceTc = when (normSource) {
+                            "UG" -> UgText
+                            "GT" -> GtText
+                            "CT" -> CtText
+                            "CI" -> CiText
+                            else -> PrimaryText
+                        }
+                        Box(
+                            modifier = Modifier
+                                .background(sourceBg, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = normSource,
+                                color = sourceTc,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+                        val titleText = version.versionName?.takeIf { it.isNotBlank() } ?: "Ver. $rankInSong"
+                        Text(
+                            text = titleText,
+                            color = PrimaryText,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
-                    val titleText = version.versionName?.takeIf { it.isNotBlank() } ?: "Ver. $rankInSong"
-                    Text(
-                        text = titleText,
-                        color = PrimaryText,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    if (version.votes != null && version.votes > 0) {
+                        Row(
+                            modifier = Modifier
+                                .background(MutedGold, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "★ ${version.rating ?: 0f}",
+                                color = AccentGold,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "(${version.votes})",
+                                color = MutedText,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
                 }
 
-                if (version.votes != null && version.votes > 0) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = "★ ${version.rating ?: 0f}", color = AccentGold, style = MaterialTheme.typography.labelMedium)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "(${version.votes})", color = MutedText, style = MaterialTheme.typography.labelSmall)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Metadata chips row
+                val meta = mutableListOf<String>()
+                version.difficulty?.let { meta.add(it) }
+                version.keyBase?.let { meta.add(strings.keyLabel(it)) }
+                meta.add(strings.chordsCount(version.chordCount))
+                meta.add(strings.linesCount(version.lineCount))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    meta.forEach { text ->
+                        Box(
+                            modifier = Modifier
+                                .background(Border.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = text,
+                                color = MutedText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
-            // Metadata row
-            val meta = mutableListOf<String>()
-            version.difficulty?.let { meta.add(it) }
-            version.keyBase?.let { meta.add(strings.keyLabel(it)) }
-            meta.add(strings.chordsCount(version.chordCount))
-            meta.add(strings.linesCount(version.lineCount))
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                meta.forEach { text ->
-                    Text(text = text, color = MutedText, style = MaterialTheme.typography.bodySmall)
-                }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .background(Border.copy(alpha = 0.25f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "›",
+                    color = AccentGold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
